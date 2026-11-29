@@ -1,6 +1,6 @@
 {
-  "name": "貸し借り帳",
-  "short_name": "貸し借り帳",
+  "name": "すする帳簿",
+  "short_name": "すする帳簿",
   "description": "きょうだい・家族のお金の貸し借りを、みんなの端末で見られる帳簿",
   "start_url": "./index.html",
   "scope": "./",
