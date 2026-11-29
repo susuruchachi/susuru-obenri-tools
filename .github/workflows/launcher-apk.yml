@@ -1,7 +1,7 @@
 # すするアプリ（Android のランチャー：launcher-android/）の APK を作る
 # 作業ブランチでは launcher-android/ を変えて push したときに動く。手で動かすには、このファイルが main にも要る（Actions → launcher-apk → Run workflow）
 # 作った APK を apk/susuru-launcher.apk に置く。開くだけのアプリなので、作り直すのは launcher-android/ を変えたときだけ（versionCode を1つ上げる）
-# 署名鍵：貸し借り帳と同じ Secrets（KASHIKARI_KEYSTORE_B64・KASHIKARI_KEYSTORE_PASSWORD）。無いときは使い捨ての鍵
+# 署名鍵：すする帳簿と同じ Secrets（KASHIKARI_KEYSTORE_B64・KASHIKARI_KEYSTORE_PASSWORD）。無いときは使い捨ての鍵
 #        （中にデータは無いので、鍵が変わって上から入らないときは、アンインストールして入れ直せばよい）
 name: launcher-apk
 

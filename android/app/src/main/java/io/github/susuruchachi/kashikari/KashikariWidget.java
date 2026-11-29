@@ -1,6 +1,6 @@
 package io.github.susuruchachi.kashikari;
 
-// 貸し借り帳のウィジェット：返ってくる予定・返す予定の合計と、相手ごとの差し引き、届いた「返したよ」
+// すする帳簿のウィジェット：返ってくる予定・返す予定の合計と、相手ごとの差し引き、届いた「返したよ」
 // 押すと、アプリが開く（「返したよ」が届いていれば、それを認める画面）
 
 import android.appwidget.AppWidgetManager;

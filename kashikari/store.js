@@ -1,4 +1,4 @@
-// --- 貸し借り帳のデータ（Firebase：貸し借り帳だけのプロジェクト。設定は firebase-config.js）---
+// --- すする帳簿のデータ（Firebase：すする帳簿だけのプロジェクト。設定は firebase-config.js）---
 // ・ログインは Google かメール
 // ・みんなの帳簿：kashikari_books/{帳簿ID} = { name, owner, members: [uid], names: { uid: 呼び名 }, createdAt }
 //     帳簿ID を知っている人（招待リンク・招待コード）だけが中を見て、参加できる

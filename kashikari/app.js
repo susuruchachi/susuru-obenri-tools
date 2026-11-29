@@ -1,4 +1,4 @@
-// --- 貸し借り帳の画面 ---
+// --- すする帳簿の画面 ---
 // 依存: store.js（KStore）, ledger.js（KL）, app-bridge.js
 (() => {
   'use strict';
