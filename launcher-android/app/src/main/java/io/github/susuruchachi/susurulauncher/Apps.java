@@ -23,7 +23,7 @@ final class Apps {
             "https://susuruchachi.github.io/-anki0.02.03.000-0-c/apk/susuruanki.apk"),
         new App("koukai", "io.github.susuruchachi.koukainisshi", "航海日誌", "予定・できた事日記",
             "https://koukai-nisshi-calendar.vercel.app/apk/koukai-nisshi.apk"),
-        new App("kashikari", "io.github.susuruchachi.kashikari", "すする帳簿", "貸し借り帳・家計簿",
+        new App("kashikari", "io.github.susuruchachi.kashikari", "すする帳簿", "貸し借り・家計簿",
             "https://susuruchachi.github.io/susuru-obenri-tools/apk/kashikari.apk"),
     };
 

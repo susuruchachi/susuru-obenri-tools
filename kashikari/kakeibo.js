@@ -1330,7 +1330,7 @@ const Kakeibo = (ctx) => {
       <div class="row"><button class="btn small primary" data-act="kb-link-new">連携コードをつくる</button></div></section>`;
     const url = `${KOUKAI_URL}?kashikari=${code}`, got = L && Array.isArray(L.koukai) ? L.koukai.length : 0;
     return `<section class="sec"><h2 class="sec-title"><span class="mark">⚓</span> 航海日誌と連携</h2>
-      <p class="hint">航海日誌で、このリンクを開くか、「☁️」→「貸し借り帳と連携」に連携コードを入れてください（航海日誌のほかの端末にも届きます）。</p>
+      <p class="hint">航海日誌で、このリンクを開くか、「☁️」→「すする帳簿と連携」に連携コードを入れてください（航海日誌のほかの端末にも届きます）。</p>
       <div class="field"><label for="kl-code">連携コード</label><div class="codebox"><input id="kl-code" class="plain-input" readonly value="${esc(code)}"><button type="button" class="btn small" data-act="kb-copy" data-v="${esc(code)}">コピー</button></div></div>
       <div class="field"><label for="kl-url">航海日誌で開くリンク</label><div class="codebox"><input id="kl-url" class="plain-input" readonly value="${esc(url)}"><button type="button" class="btn small" data-act="kb-copy" data-v="${esc(url)}">コピー</button></div></div>
       <p class="hint">${L && L.missing ? '⚠️ 連携の文書が見つかりません（Firestore のルールが古いかも）。' : `航海日誌から届いた予定：${got}件${L && L.koukaiAt ? `（${esc(new Date(L.koukaiAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}）` : '（まだ）'}`}</p>

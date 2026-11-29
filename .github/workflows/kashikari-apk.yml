@@ -1,4 +1,4 @@
-# 貸し借り帳の Android アプリ（APK）を作る（手動で実行：Actions → kashikari-apk → Run workflow）
+# すする帳簿の Android アプリ（APK）を作る（手動で実行：Actions → kashikari-apk → Run workflow）
 # 中身はウェブ版（kashikari/）をそのまま表示するので、作り直すのはアプリ本体（android/：ウィジェットなど）を変えたときだけで大丈夫です。
 # 作り直すときは、android/app/build.gradle の versionCode を1つ上げてから実行します。
 # 作った APK を apk/kashikari.apk に置き、kashikari/app-bridge.js の ANDROID_APK_CODE と apk/version.json を同じ版にすると、入っているアプリが自動で更新されます。
@@ -62,5 +62,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add apk/kashikari.apk apk/version.json kashikari/app-bridge.js
-          git commit -m "貸し借り帳の APK（versionCode $CODE）を置いて、アプリを自動で更新させる" || echo "変更なし"
+          git commit -m "すする帳簿の APK（versionCode $CODE）を置いて、アプリを自動で更新させる" || echo "変更なし"
           git push

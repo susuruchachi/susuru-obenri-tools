@@ -1,4 +1,4 @@
-// --- 貸し借り帳の Firebase の設定（貸し借り帳だけのプロジェクト。すするanki・航海日誌とは別）---
+// --- すする帳簿の Firebase の設定（すする帳簿だけのプロジェクト。すするanki・航海日誌とは別）---
 // ここだけ変えれば、ウェブ版・Android アプリ・app-login.html のどれもこのプロジェクトを使う（APK を作り直さなくてよい）
 // どれも秘密ではない（ウェブのページに書くもの）。データを守るのは Firestore のルール（firestore.rules）
 window.KASHIKARI_FIREBASE = {

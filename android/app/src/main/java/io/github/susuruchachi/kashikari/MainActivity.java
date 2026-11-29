@@ -1,6 +1,6 @@
 package io.github.susuruchachi.kashikari;
 
-// 貸し借り帳の Android アプリ（WebView 版。航海日誌のアプリと同じしくみ）
+// すする帳簿の Android アプリ（WebView 版。航海日誌のアプリと同じしくみ）
 // ・中身はウェブ版（GitHub Pages の kashikari/）をそのまま表示する。ウェブ版を更新すれば、アプリの中身も新しくなる
 // ・ウェブ版から KashikariApp.setWidgetData で貸し借りの合計を受け取り、ホーム画面のウィジェットに出す
 // ・Google ログイン：WebView の中では Google がログインを許さないので、アプリ側（Credential Manager）でアカウントを選ぶ画面を出し、
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
         // 新しい版に入れ替わってから、はじめて開いたとき
         android.content.SharedPreferences up = getSharedPreferences("kashikari_update", MODE_PRIVATE);
         int lastCode = up.getInt("code", 0);
-        if (lastCode != 0 && lastCode < BuildConfig.VERSION_CODE) Toast.makeText(this, "📲 貸し借り帳のアプリを新しくしました（" + BuildConfig.VERSION_NAME + "）", Toast.LENGTH_LONG).show();
+        if (lastCode != 0 && lastCode < BuildConfig.VERSION_CODE) Toast.makeText(this, "📲 すする帳簿のアプリを新しくしました（" + BuildConfig.VERSION_NAME + "）", Toast.LENGTH_LONG).show();
         if (lastCode != BuildConfig.VERSION_CODE) up.edit().putInt("code", BuildConfig.VERSION_CODE).apply();
         getWindow().setStatusBarColor(Color.parseColor(INK));
         getWindow().setNavigationBarColor(Color.parseColor(INK));

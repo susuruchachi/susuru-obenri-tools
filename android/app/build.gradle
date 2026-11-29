@@ -1,4 +1,4 @@
-// 貸し借り帳の Android アプリ（WebView 版。航海日誌のアプリと同じしくみ）
+// すする帳簿の Android アプリ（WebView 版。航海日誌のアプリと同じしくみ）
 // 中身はウェブ版（GitHub Pages の kashikari/）を Android の内蔵部品（Android System WebView）で表示する。
 // 画面の中身はウェブ版を更新すれば自動で新しくなる。APK を作り直すのは、このフォルダー（ウィジェットなど）を変えたときだけ。
 // 作り直すときは versionCode を1つ上げる。kashikari/app-bridge.js の ANDROID_APK_CODE も同じ数にすると、入っているアプリが自動で更新される
@@ -14,13 +14,13 @@ android {
         applicationId 'io.github.susuruchachi.kashikari'
         minSdk 24
         targetSdk 35
-        versionCode 9
-        versionName '1.7.0'
+        versionCode 10
+        versionName '1.8.0'
 
         def host = 'susuruchachi.github.io'
         def path = '/susuru-obenri-tools/'
-        resValue 'string', 'appName', '貸し借り帳'
-        resValue 'string', 'widgetName', '貸し借り帳'
+        resValue 'string', 'appName', 'すする帳簿'
+        resValue 'string', 'widgetName', 'すする帳簿'
         resValue 'string', 'widgetDescription', '返ってくる予定・返す予定と、届いた「返したよ」'
         resValue 'string', 'launchUrl', "https://${host}${path}kashikari/?source=app"
         resValue 'string', 'loginUrl', "https://${host}${path}kashikari/app-login.html"

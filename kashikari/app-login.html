@@ -32,9 +32,9 @@
 <body>
 <main>
   <div class="card">
-    <h1>⚓ 貸し借り帳にログイン</h1>
+    <h1>⚓ すする帳簿にログイン</h1>
     <div id="step1">
-      <p>貸し借り帳で使う Google アカウントでログインします。ログインできたら、「アプリに戻る」を押してください。</p>
+      <p>すする帳簿で使う Google アカウントでログインします。ログインできたら、「アプリに戻る」を押してください。</p>
       <button id="go" type="button">Google でログイン</button>
     </div>
     <div id="step2" class="hidden">
@@ -55,7 +55,7 @@
   const go = document.getElementById('go');
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(state)) {
     go.disabled = true;
-    errEl.textContent = 'このページは、貸し借り帳のアプリの「Google でログイン」から開いてください。';
+    errEl.textContent = 'このページは、すする帳簿のアプリの「Google でログイン」から開いてください。';
     return;
   }
   const conf = (window.KASHIKARI_FIREBASE || {}).config || {};
