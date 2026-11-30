@@ -230,6 +230,9 @@
   }
   window.__kashikariLoginArrived = takeNativeLogin;
 
+  // ログインのしかた（providers）：google.com・password と、それぞれのメールアドレス
+  const userInfo = (u) => (u ? { uid: u.uid, name: u.displayName || '', email: u.email || '',
+    providers: (u.providerData || []).filter(Boolean).map((p) => ({ id: p.providerId, email: p.email || '' })) } : null);
   function init() {
     if (st.configMissing || !window.firebase || !firebase.initializeApp) { st.authReady = true; emit(); return; }
     try {
@@ -241,7 +244,7 @@
       window.addEventListener('offline', () => { st.online = false; emit(); });
       auth.onAuthStateChanged((u) => {
         user = u; st.authReady = true;
-        st.user = u ? { uid: u.uid, name: u.displayName || '', email: u.email || '' } : null;
+        st.user = userInfo(u);
         start();
       });
       auth.getRedirectResult().catch(() => {});
@@ -281,6 +284,24 @@
     async signInEmail(email, pw, create) {
       if (!auth) throw new Error('Firebase を読み込めませんでした');
       return create ? auth.createUserWithEmailAndPassword(email, pw) : auth.signInWithEmailAndPassword(email, pw);
+    },
+    // いまのアカウント（Google など）に、メールアドレスとパスワードでのログインを足す（同じアカウント＝同じ帳簿・家計簿）
+    async linkPassword(email, pw) {
+      need();
+      try { await user.linkWithCredential(firebase.auth.EmailAuthProvider.credential(email, pw)); }
+      catch (e) {
+        // いまのアカウントと同じメールアドレスだと「使われています」になることがある（エミュレーターなど）→ パスワードを決めるやり方で
+        if (e && e.code === 'auth/email-already-in-use' && String(email).toLowerCase() === String(user.email || '').toLowerCase()) await user.updatePassword(pw);
+        else throw e;
+      }
+      try { await user.reload(); } catch (e) {}
+      st.user = userInfo(auth.currentUser || user); emit();
+    },
+    // パスワードを決め直すメールを送る（忘れたとき・変えたいとき）
+    async resetPassword(email) {
+      if (!auth) throw new Error('Firebase を読み込めませんでした');
+      auth.languageCode = 'ja';
+      await auth.sendPasswordResetEmail(email);
     },
     async signOut() {
       if (auth) await auth.signOut();

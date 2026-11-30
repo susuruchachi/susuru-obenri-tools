@@ -176,12 +176,55 @@
       <div class="field"><label for="lg-pw">パスワード</label><input id="lg-pw" type="password" autocomplete="${L.create ? 'new-password' : 'current-password'}" data-bind="login.pw" value="${esc(L.pw)}"></div>
       <label class="check"><input type="checkbox" id="lg-create" data-bind="login.create" ${L.create ? 'checked' : ''}> はじめて使う（アカウントを作る）</label>
       ${L.err ? `<p class="err">${esc(L.err)}</p>` : ''}
+      ${L.info ? `<p class="hint" style="color:var(--signal)">${esc(L.info)}</p>` : ''}
       <button class="btn wide" type="submit" ${L.busy ? 'disabled' : ''}>${L.create ? 'アカウントを作ってログイン' : 'ログイン'}</button>
+      ${L.create ? '' : '<div class="row end"><button type="button" class="btn link" data-act="login-reset">パスワードを忘れたとき</button></div>'}
+      <p class="hint">いつも Google でログインしている人も、Google でログインしてから右上の「☁️」（アカウント）でパスワードを決めると、同じアカウントにメールでも入れます。</p>
     </form>`;
+  }
+  // パスワードを忘れたとき：決め直すメールを送る
+  async function sendReset(email, where) {
+    const e = String(email || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { if (where === 'login') { U.login.err = '上にメールアドレスを入れてから押してください'; render(); } else sheetErr('メールアドレスがありません'); return; }
+    try {
+      await KStore.resetPassword(e);
+      const msg = `${e} に、パスワードを決め直すメールを送りました（届かないときは迷惑メールも見てください）`;
+      if (where === 'login') { U.login.info = msg; U.login.err = ''; render(); } else toast('✓ ' + msg);
+    } catch (err) {
+      const m = authErr(err);
+      if (where === 'login') { U.login.err = m; render(); } else sheetErr(m);
+    }
+  }
+  function authErr(e) {
+    const c = (e && e.code) || '';
+    return c === 'auth/email-already-in-use' || c === 'auth/credential-already-in-use' ? 'そのメールアドレスは、べつのアカウント（メールで作ったもの）で使われています。ちがうメールアドレスにするか、そのアカウントでログインしてください'
+      : c === 'auth/weak-password' ? 'パスワードは6文字以上にしてください'
+      : c === 'auth/invalid-email' ? 'メールアドレスの形がちがいます'
+      : c === 'auth/provider-already-linked' ? 'もうメールとパスワードでもログインできます'
+      : c === 'auth/requires-recent-login' ? 'ログインしてから時間がたっています。一度ログアウトして Google でログインし直してから、もう一度ためしてください'
+      : c === 'auth/operation-not-allowed' ? 'メールとパスワードでのログインが、Firebase でまだオンになっていません（Firebase のコンソール → Authentication → ログイン方法 →「メール / パスワード」）'
+      : c === 'auth/too-many-requests' ? '何度もためしたので、少し待ってからもう一度ためしてください'
+      : c === 'auth/network-request-failed' ? 'つながりません。電波のよいところでもう一度'
+      : (e && e.message) || 'うまくいきませんでした';
+  }
+  async function linkPassword() {
+    const X = U.sheet;
+    if (!X || X.busy) return;
+    const email = String(X.linkEmail || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return sheetErr('メールアドレスを入れてください');
+    if (String(X.pw || '').length < 6) return sheetErr('パスワードは6文字以上にしてください');
+    if (X.pw !== X.pw2) return sheetErr('確認のパスワードが、ちがいます');
+    X.busy = true; sheetErr(''); drawSheet();
+    try {
+      await KStore.linkPassword(email, X.pw);
+      X.pw = ''; X.pw2 = ''; X.busy = false; X.done = email;
+      toast('✓ メールとパスワードでもログインできるようになりました');
+      drawSheet();
+    } catch (e) { X.busy = false; drawSheet(); sheetErr(authErr(e)); }
   }
   async function doLogin(kind) {
     const L = U.login;
-    L.err = ''; L.busy = true; render();
+    L.err = ''; L.info = ''; L.busy = true; render();
     try {
       if (kind === 'google') await KStore.signInGoogle();
       else if (kind === 'browser') await KStore.signInGoogleBrowser();
@@ -192,7 +235,7 @@
       L.pw = '';
     } catch (e) {
       const c = e.code || '';
-      L.err = c === 'auth/wrong-password' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials' ? 'メールアドレスかパスワードがちがいます'
+      L.err = c === 'auth/wrong-password' || c === 'auth/invalid-credential' || c === 'auth/invalid-login-credentials' ? 'メールアドレスかパスワードがちがいます（Google で使っている人は、先に Google でログインして右上の「☁️」（アカウント）でパスワードを決めてください）'
         : c === 'auth/user-not-found' ? 'そのメールアドレスのアカウントはありません（はじめてなら「アカウントを作る」に✓）'
         : c === 'auth/email-already-in-use' ? 'そのメールアドレスはもう使われています（✓を外してログイン）'
         : c === 'auth/weak-password' ? 'パスワードは6文字以上にしてください'
@@ -821,6 +864,7 @@
     else if (kind === 'loan') U.sheet = { ...base, ...extra };
     else if (kind === 'pentry' || KB.has(kind) || ['card', 'creport', 'charge', 'cphoto', 'handoff'].includes(kind)) U.sheet = { ...base, ...extra, sheetKind: kind };
     else if (kind === 'delbook') U.sheet = { ...base, confirmName: '' };
+    else if (kind === 'account') U.sheet = { ...base, linkEmail: (S.user && S.user.email) || '', pw: '', pw2: '' };
     else U.sheet = base;
     drawSheet();
     if (kind === 'join' && U.sheet.code) peekJoin();
@@ -883,11 +927,25 @@
       <div class="field"><label for="rn-nick">「${esc(b.name)}」での呼び名</label><input id="rn-nick" maxlength="20" data-bind="sheet.nick" value="${esc(X.nick)}"></div>${foot('変える')}`;
     if (k === 'renamebook') return `
       <div class="field"><label for="rb-name">帳簿の名前</label><input id="rb-name" maxlength="40" data-bind="sheet.name" value="${esc(X.name)}"></div>${foot('変える')}`;
-    if (k === 'account') return `
+    if (k === 'account') {
+      const pv = (S.user && S.user.providers) || [], g = pv.find((x) => x.id === 'google.com'), pw = pv.find((x) => x.id === 'password');
+      return `
       <p class="hint">${esc((S.user && (S.user.email || S.user.name)) || '')} でログインしています。</p>
+      <fieldset><legend>ログインのしかた</legend><ul class="lines">
+        <li><div class="who">Google${g ? `<small>${esc(g.email)}</small>` : ''}</div><div class="amt">${g ? '<span class="tag ok">使える</span>' : '<span class="tag soft">なし</span>'}</div></li>
+        <li><div class="who">メールとパスワード${pw ? `<small>${esc(pw.email)}</small>` : ''}</div><div class="amt">${pw ? '<span class="tag ok">使える</span>' : '<span class="tag soft">まだ</span>'}</div></li></ul></fieldset>
+      ${pw ? `<p class="hint">ログインの画面の「メールでログイン」に ${esc(pw.email)} とパスワードを入れると、このアカウント（同じ帳簿・家計簿）に入れます。</p>
+        <div class="row"><button type="button" class="btn small" data-act="acc-pw-reset">パスワードを変える（メールで）</button></div>`
+      : `<div class="notice quiet"><h3>✉ メールとパスワードでも入れるようにする</h3>
+        <p class="hint">このアカウント（同じ帳簿・家計簿）に、メールアドレスとパスワードでもログインできるようにします。Google でログインできない端末やアプリで使えます。</p>
+        <div class="field"><label for="ac-email">メールアドレス</label><input id="ac-email" type="email" autocomplete="username" data-bind="sheet.linkEmail" value="${esc(X.linkEmail || '')}"></div>
+        <div class="two"><div class="field"><label for="ac-pw">パスワード（6文字以上）</label><input id="ac-pw" type="password" autocomplete="new-password" data-bind="sheet.pw" value="${esc(X.pw || '')}"></div>
+          <div class="field"><label for="ac-pw2">もう一度（確認）</label><input id="ac-pw2" type="password" autocomplete="new-password" data-bind="sheet.pw2" value="${esc(X.pw2 || '')}"></div></div>
+        <div class="row end"><button type="button" class="btn primary small" data-act="acc-link-pw" ${X.busy ? 'disabled' : ''}>${X.busy ? '設定しています…' : 'このパスワードで設定する'}</button></div></div>`}
       <p class="hint">${S.online ? (S.pending ? '☁️ 送信中…（つながったら送ります）' : '☁️ 同期中：ほかの端末にもすぐ届きます') : '📴 オフライン：書いたものはこの端末に覚えておき、つながったら送ります'}</p>
       ${S.error ? `<p class="err">⚠️ ${esc(S.error)}</p>` : ''}
       <div class="row end"><button type="button" class="btn danger" data-act="logout">ログアウト</button></div>`;
+    }
     if (k === 'appinfo') return appInfoBody();
     if (['card', 'creport', 'charge', 'cphoto'].includes(k)) return cardSheetBody(k, X, b);
     if (k === 'handoff') return handoffBody(X, b);
@@ -1107,6 +1165,7 @@
     if (X.sheetKind === 'delbook') return deleteBook();
     if (['card', 'creport', 'charge'].includes(X.sheetKind)) return submitCardSheet(X.sheetKind);
     if (X.sheetKind === 'handoff') return submitHandoff();
+    if (X.sheetKind === 'account') return linkPassword();
     if (X.sheetKind === 'newbook') {
       const name = X.name.trim(), nick = X.nick.trim();
       if (!name) return sheetErr('帳簿の名前を入れてください');
@@ -1295,6 +1354,9 @@
       case 'pfilter': U.pFilter = d.v; break;
       case 'login-google': doLogin('google'); return;
       case 'login-browser': doLogin('browser'); return;
+      case 'acc-link-pw': linkPassword(); return;
+      case 'acc-pw-reset': { const pw = ((S.user && S.user.providers) || []).find((x) => x.id === 'password'); sendReset(pw ? pw.email : (S.user && S.user.email), 'sheet'); return; }
+      case 'login-reset': sendReset(U.login.email, 'login'); return;
       case 'logout': closeSheet(); run(KStore.signOut(), 'ログアウトしました'); return;
       case 'sheet': openSheet(d.v); return;
       case 'sheet-close': closeSheet(); return;
