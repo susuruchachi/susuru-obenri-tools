@@ -557,12 +557,44 @@ const Kakeibo = (ctx) => {
     const ci = coinInfo(c), sum = countSum(c);
     return `<div class="cashbox"><div class="row between"><span>🪙 中身（${a.cash.date ? esc(md(a.cash.date)) + 'に' : ''}数えた）</span><span class="num">${yen(sum)}</span></div>
       <small class="hint">${esc(countsLine(c))}</small>
-      <small class="hint">小銭 <b>${ci.n}枚</b>・${yen(ci.v)}${sum !== balance(a) ? `（そのあと、帳簿の残高は ${balance(a) < 0 ? '−' : ''}${yen(Math.abs(balance(a)))}）` : ''}</small></div>`;
+      <small class="hint">小銭 <b>${ci.n}枚</b>・${yen(ci.v)}${sum !== balance(a) ? `（そのあと、帳簿の残高は ${balance(a) < 0 ? '−' : ''}${yen(Math.abs(balance(a)))}）` : ''}</small>
+      <div class="row end"><button class="btn small" data-act="kb-cash-fix" data-id="${esc(a.id)}">✏️ 中身を直す</button></div></div>`;
   }
   function openAdjust(acctId, t) {
     const a = acctOf(acctId), wallet = /財布|👛|現金|💴/.test(a.name + a.icon) || !!(a.cash && a.cash.counts);
     ctx.openSheet('kb-adjust', { id: t ? t.id : null, account: acctId, actual: '', date: t ? t.date : today(), edit: !!t, amount: t ? t.amount : 0, dir: t ? t.dir : 'plus', del: false,
-      count: !t && wallet, counts: {}, coins: t ? t.coins || null : null });
+      count: !t && wallet, counts: {}, coins: t ? t.coins || null : null, fix: false });
+  }
+  // 合わせた記録のあとの残高（＝そのときのほんとうの残高）。通帳と同じ順にたどる
+  function balanceAfter(t) {
+    const a = acctOf(t.account);
+    let bal = a.initial || 0;
+    const list = all().filter((x) => effect(x, a.id) !== 0).sort((x, y) => x.date.localeCompare(y.date) || (x.createdAt || 0) - (y.createdAt || 0));
+    for (const x of list) { bal += effect(x, a.id); if (x.id === t.id) break; }
+    return bal;
+  }
+  // 「直す」：記録が合わせた額を、数え直した（直した）分だけずらす（そのあとの記録はそのまま）
+  function startFix(X) {
+    const t = X.id ? txs().find((x) => x.id === X.id) : null;
+    X.fix = true; X.err = '';
+    X.base0 = t ? balanceAfter(t) : countSum(X.counts || {});
+    X.oldEffect = t ? effect(t, t.account) : 0;
+    if (t && t.coins && Object.keys(t.coins).length) { X.count = true; X.counts = {}; Object.entries(t.coins).forEach(([k, v]) => { X.counts[k] = String(v); }); }
+    else if (!t) X.count = true;
+    else X.count = false;
+    X.actual = X.count ? String(countSum(cleanCounts(X.counts))) : String(X.base0);
+  }
+  // 通帳の「🪙 中身」から直す：その日に数えた記録があればそれを、なければ（合っていたとき）中身だけを
+  function openCashFix(acctId) {
+    const a = acctOf(acctId), c = a.cash;
+    if (!c || !c.counts) return;
+    const t = txs().filter((x) => x.kind === 'adjust' && x.account === a.id && x.coins && Object.keys(x.coins).length && x.date === c.date).sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))[0];
+    if (t) { openAdjust(a.id, t); } else {
+      ctx.openSheet('kb-adjust', { id: null, account: a.id, actual: '', date: c.date || today(), edit: true, amount: 0, dir: 'plus', del: false, count: true, counts: {}, coins: c.counts, fix: false, cashOnly: true });
+      const X = ctx.U().sheet; Object.entries(c.counts).forEach(([k, v]) => { X.counts[k] = String(v); });
+    }
+    const X = ctx.U().sheet;
+    if (X && X.sheetKind === 'kb-adjust') { startFix(X); ctx.drawSheet(); }
   }
   // 数える欄
   function countBody(X, a) {
@@ -577,6 +609,11 @@ const Kakeibo = (ctx) => {
       <p class="hint">お札</p><div class="coins">${DENOMS.filter(isBill).map(row).join('')}</div>
       <p class="hint">小銭</p><div class="coins">${DENOMS.filter((d) => !isBill(d)).map(row).join('')}</div>
       <p class="coin-total" id="kb-cointotal">${coinTotalText(X)}</p></fieldset>`;
+  }
+  function fixNote(X) {
+    const nv = X.count ? countSum(cleanCounts(X.counts)) : calc(X.actual), ne = X.oldEffect + (nv - X.base0), d = nv - X.base0;
+    if (!d) return 'まだ変わっていません。';
+    return `${yen(X.base0)} → <b class="num">${yen(nv)}</b>（${d > 0 ? '+' : '−'}${yen(Math.abs(d))}）。${ne ? `合わせた額は ${ne < 0 ? '−' : '+'}${yen(Math.abs(ne))} になります。` : '合わせる額は 0 になるので、合わせた記録は消えます（中身は覚えます）。'}そのあとの記録はそのままで、いまの残高も ${d > 0 ? '+' : '−'}${yen(Math.abs(d))} 変わります。`;
   }
   function coinTotalText(X) {
     const c = cleanCounts(X.counts), ci = coinInfo(c);
@@ -644,9 +681,21 @@ const Kakeibo = (ctx) => {
     }
     if (k === 'kb-adjust') {
       const a = acctOf(X.account), cur = balance(a) - (X.edit ? (X.dir === 'minus' ? -X.amount : X.amount) : 0);
+      if (X.edit && X.fix) {
+        const c = cleanCounts(X.counts), nv = X.count ? countSum(c) : calc(X.actual), ne = X.oldEffect + (nv - X.base0);
+        return `<p class="hint">${X.cashOnly ? `${esc(md(X.date))}に数えた中身（そのときは帳簿と合っていました）を直します。` : `${esc(md(X.date))}に合わせた記録を直します。`}そのときのほんとうの残高は <b class="num">${yen(X.base0)}</b> でした。</p>
+          <div><div class="seg"><button type="button" data-act="kb-count" data-v="0" aria-pressed="${!X.count}">金額で直す</button><button type="button" data-act="kb-count" data-v="1" aria-pressed="${!!X.count}">🪙 お札・小銭を数え直す</button></div></div>
+          ${X.count ? countBody(X, { ...a, cash: null }) : ''}
+          <div class="two"><div class="field"><label for="kb-actual">そのときのほんとうの残高${X.count ? '（数えた合計）' : ''}</label><div class="yen"><span>¥</span><input id="kb-actual" inputmode="numeric" data-bind="sheet.actual" value="${esc(X.actual)}" ${X.count ? 'readonly' : ''}></div></div>
+          <div class="field"><label for="kb-adate">日付</label><input id="kb-adate" type="date" data-bind="sheet.date" value="${esc(X.date)}"></div></div>
+          <p class="hint" id="kb-fixnote">${fixNote(X)}</p>
+          ${X.id ? delRow(X, 'この記録を消しますか？') : ''}
+          <div class="row end"><button type="button" class="btn" data-act="sheet-close">やめる</button><button type="submit" class="btn primary">直す</button></div>`;
+      }
       return X.edit
         ? `<p class="hint">${esc(a.name)} の残高を ${X.dir === 'minus' ? '−' : '+'}${yen(X.amount)} 合わせた記録です（${esc(X.date)}）。</p>
           ${X.coins && Object.keys(X.coins).length ? `<p class="hint">🪙 そのとき数えた中身：${esc(countsLine(X.coins))}（${yen(countSum(X.coins))}・小銭 ${coinInfo(X.coins).n}枚）</p>` : ''}
+          <div class="row"><button type="button" class="btn small" data-act="kb-adj-fix">✏️ ${X.coins && Object.keys(X.coins).length ? '中身・金額を直す' : '金額を直す・お札と小銭を数え直す'}</button></div>
           ${delRow(X, 'この記録を消しますか？')}<div class="row end"><button type="button" class="btn" data-act="sheet-close">とじる</button></div>`
         : `<p class="hint">${esc(a.icon)} ${esc(a.name)}：この帳簿では <b class="num">${cur < 0 ? '−' : ''}${yen(Math.abs(cur))}</b>。ほんとうの残高を入れると、差の分を「残高を合わせた」として入れます（収入・支出には数えません）。</p>
           <div><div class="seg"><button type="button" data-act="kb-count" data-v="0" aria-pressed="${!X.count}">金額で入れる</button><button type="button" data-act="kb-count" data-v="1" aria-pressed="${!!X.count}">🪙 お札・小銭を数える</button></div></div>
@@ -712,6 +761,7 @@ const Kakeibo = (ctx) => {
       X.actual = Object.keys(c).length ? String(countSum(c)) : '';
       if (act && act.value !== X.actual) act.value = X.actual;
     }
+    if (X && X.sheetKind === 'kb-adjust' && X.fix) { const n = document.getElementById('kb-fixnote'); if (n) n.innerHTML = fixNote(X); }
     if (X && X.sheetKind === 'kb-rec') {
       const occ = document.getElementById('kr-occ'), note = document.getElementById('kr-endnote');
       if (occ) { const h = recOccHtml(X); if (occ.innerHTML !== h) occ.innerHTML = h; }
@@ -774,6 +824,8 @@ const Kakeibo = (ctx) => {
       return;
     }
     if (k === 'kb-adjust') {
+      if (X.edit && X.fix) return submitFix();
+      if (X.edit) return ctx.closeSheet();
       const counts = X.count ? cleanCounts(X.counts) : {}, counted = Object.keys(counts).length > 0;
       if (X.count && !counted) return ctx.sheetErr('お札・小銭の枚数を入れてください（ないときは「金額で入れる」で 0）');
       if (String(X.actual).trim() === '') return ctx.sheetErr('ほんとうの残高を入れてください');
@@ -825,6 +877,24 @@ const Kakeibo = (ctx) => {
     }
   }
 
+  function submitFix() {
+    const X = ctx.U().sheet, s = settings(), a = acctOf(X.account);
+    const counts = X.count ? cleanCounts(X.counts) : {}, counted = Object.keys(counts).length > 0;
+    if (X.count && !counted) return ctx.sheetErr('お札・小銭の枚数を入れてください');
+    if (!X.count && String(X.actual).trim() === '') return ctx.sheetErr('そのときのほんとうの残高を入れてください');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(X.date || '')) return ctx.sheetErr('日付を入れてください');
+    const nv = X.count ? countSum(counts) : calc(X.actual), ne = X.oldEffect + (nv - X.base0);
+    const t = X.id ? txs().find((x) => x.id === X.id) : null;
+    // 覚えている中身：直した日が、覚えている日と同じか新しければ入れ替える
+    if (counted && (!a.cash || !a.cash.date || X.date >= a.cash.date)) saveSettings({ ...s, accounts: s.accounts.map((x) => (x.id === a.id ? { ...x, cash: { date: X.date, counts } } : x)) });
+    if (t && !ne) run(KStore.deleteTx(t.id), '✓ 直しました（合わせる額が 0 になったので、記録は消しました）');
+    else if (t || ne) {
+      const body = { kind: 'adjust', date: X.date, amount: Math.abs(ne), dir: ne < 0 ? 'minus' : 'plus', account: a.id, title: '残高を合わせた', createdAt: t ? t.createdAt : 0 };
+      if (counted) body.coins = counts;
+      run(KStore.saveTx(t ? t.id : null, body), '✓ 直しました');
+    } else toast('✓ 中身を直しました');
+    ctx.closeSheet();
+  }
   function doDelete() {
     const X = ctx.U().sheet, s = settings();
     const sk = X.sheetKind;
@@ -918,7 +988,9 @@ const Kakeibo = (ctx) => {
         return 'done';
       }
       case 'kb-csv': exportCsv(d.v); return 'done';
-      case 'kb-count': if (X) { X.count = d.v === '1'; if (!X.count) X.actual = ''; ctx.drawSheet(); } return 'done';
+      case 'kb-count': if (X) { X.count = d.v === '1'; if (!X.count) X.actual = X.fix ? String(X.base0) : ''; ctx.drawSheet(); } return 'done';
+      case 'kb-adj-fix': if (X) { startFix(X); ctx.drawSheet(); } return 'done';
+      case 'kb-cash-fix': openCashFix(d.id); return 'done';
       case 'kb-coin': if (X && X.counts) { const n = Math.max(0, (parseInt(String(X.counts[d.k] || '').replace(/\D/g, ''), 10) || 0) + +d.v); X.counts[d.k] = n ? String(n) : ''; ctx.drawSheet(); } return 'done';
       case 'kb-coin-prev': { const a = acctOf(X && X.account); if (X && a.cash && a.cash.counts) { X.counts = {}; Object.entries(a.cash.counts).forEach(([k, v]) => { X.counts[k] = String(v); }); ctx.drawSheet(); } return 'done'; }
       case 'kb-rend': if (X) { X.endMode = d.v; ctx.drawSheet(); } return 'done';
