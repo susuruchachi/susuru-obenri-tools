@@ -1315,6 +1315,7 @@
     if (key === 'amount' && root === 'sheet' && U.sheet.sheetKind === 'loan') U.sheet.amounts[t.dataset.key] = t.value;
     else if (key === 'cat' && root === 'sheet' && U.sheet.sheetKind === 'kb-budget') U.sheet.cats[t.dataset.key] = t.value;
     else if (key === 'mv' && root === 'sheet' && U.sheet.moves) U.sheet.moves[+t.dataset.key].amount = t.value;
+    else if (key === 'coin' && root === 'sheet' && U.sheet.counts) U.sheet.counts[t.dataset.key] = t.value;
     else if (key === 'hamt' && root === 'sheet' && U.sheet.picks) { U.sheet.picks[t.dataset.key] = t.value; const pv = $('#ho-preview'); if (pv) pv.innerHTML = handoffPreview(U.sheet, book()); }
     else o[key] = t.type === 'checkbox' ? t.checked : t.value;
     if (root === 'sheet') { updatePreview(); KB.afterDraw(); }

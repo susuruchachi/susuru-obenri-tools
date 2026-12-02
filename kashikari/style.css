@@ -358,3 +358,14 @@ img.receipt.big { max-height: none; width: 100%; }
 .ho-list li { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--chart-line); border-radius: 10px; }
 .ho-list .check small { display: block; color: var(--parchment-dim); font-size: .74rem; margin-left: 1.6em; }
 .pillbtn:disabled { opacity: .4; }
+
+/* 🪙 お札・小銭を数える */
+.coins { display: grid; gap: 6px; }
+.coin-row { display: grid; grid-template-columns: 5.2em auto 4.2em auto 1fr; gap: 6px; align-items: center; }
+.coin-row .coin-name { font-size: .85rem; white-space: nowrap; }
+.coin-row input { text-align: right; padding: 6px 8px; min-width: 0; }
+.coin-row .btn.small { min-width: 2.2em; padding-inline: 0; }
+.coin-row .coin-sub { text-align: right; font-size: .8rem; color: var(--parchment-dim); }
+.coin-total { margin: 8px 0 0; text-align: right; }
+.coin-total .num { color: var(--brass-bright); font-size: 1.1rem; }
+.cashbox { display: grid; gap: 2px; margin: 8px 0; padding: 8px 10px; border: 1px dashed var(--chart-line); border-radius: 10px; }
