@@ -76,6 +76,7 @@
       note: str(v.note, 100), for: str(v.for, 128), coverLoanId: str(v.coverLoanId, 40), status: ['approved', 'rejected'].includes(v.status) ? v.status : 'pending', createdAt: num(v.createdAt), decidedAt: num(v.decidedAt),
     };
   }
+  const coinMap = (c) => (c && typeof c === 'object' ? Object.fromEntries(Object.entries(c).filter(([k, n]) => /^\d{1,5}$/.test(k) && num(n) > 0).map(([k, n]) => [k, num(n)])) : null);
   function cleanTx(id, v) {
     v = v || {};
     return {
@@ -85,6 +86,8 @@
       from: str(v.from, 60), event: str(v.event, 40), // from：どの収入から移したか（振替）。event：どの予定で使ったか
       wish: str(v.wish, 40), wdir: v.wdir === 'out' ? 'out' : '',
       // 残高を合わせたときに数えたお札・小銭の枚数 { '500': 3, ... }
+      // 支払い・収入・振替で出した（cashOut）・入った（cashIn：おつり・収入・振替の先）お札と小銭の枚数
+      cashOut: coinMap(v.cashOut), cashIn: coinMap(v.cashIn),
       coins: v.coins && typeof v.coins === 'object' ? Object.fromEntries(Object.entries(v.coins).filter(([k, n]) => /^\d{1,5}$/.test(k) && num(n) > 0).map(([k, n]) => [k, num(n)])) : null, // wish：どのほしい物のために貯めた振替か（wdir out は取り崩し）
       createdAt: num(v.createdAt), updatedAt: num(v.updatedAt),
     };

@@ -369,3 +369,15 @@ img.receipt.big { max-height: none; width: 100%; }
 .coin-total { margin: 8px 0 0; text-align: right; }
 .coin-total .num { color: var(--brass-bright); font-size: 1.1rem; }
 .cashbox { display: grid; gap: 2px; margin: 8px 0; padding: 8px 10px; border: 1px dashed var(--chart-line); border-radius: 10px; }
+
+/* 🪙 支払い・おつりのお札と小銭 */
+.cashuse legend { display: flex; gap: 8px; align-items: baseline; width: 100%; }
+.cashuse legend .btn.link { margin-left: auto; font-size: .78rem; }
+.cu-label { margin: 8px 0 4px; font-size: .82rem; color: var(--parchment-dim); }
+.cu-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.cu-cell { position: relative; display: grid; justify-items: center; gap: 2px; padding: 4px 2px 6px; border: 1px solid var(--chart-line); border-radius: 10px; }
+.cu-cell.on { border-color: var(--brass); background: color-mix(in srgb, var(--brass) 14%, transparent); }
+.cu-cell.short { border-color: var(--danger); }
+.cu-add { width: 100%; background: transparent; border: 0; color: var(--parchment); font-size: .78rem; padding: 4px 0; cursor: pointer; }
+.cu-n { font-family: var(--font-mono); font-size: .8rem; color: var(--brass-bright); min-height: 1.1em; }
+.cu-minus { position: absolute; top: -8px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--chart-line); background: var(--ink-panel-2); color: var(--parchment); font-size: .8rem; line-height: 1; padding: 0; cursor: pointer; }
