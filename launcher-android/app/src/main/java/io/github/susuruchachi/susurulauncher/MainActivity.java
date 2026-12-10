@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
         auto.setPadding(0, dp(8), 0, dp(4));
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(Apps.AUTO, on).apply());
         set.addView(auto);
-        TextView hint = text("この画面に戻るときは、アイコンを長押しして「ランチャー」。アイコンの長押しからは、それぞれのアプリもすぐ開けます。ホーム画面のウィジェット「すするアプリ」からも、3つのアプリを直接開けます。\n\n3つのアプリは今まで通り、それぞれ別のアプリです（データ・ウィジェット・アプリの自動更新もそれぞれ）。", 12, DIM, false);
+        TextView hint = text("この画面に戻るときは、アイコンを長押しして「ランチャー」。アイコンの長押しからは、それぞれのアプリもすぐ開けます。ホーム画面のウィジェット「すするアプリ」からも、それぞれのアプリを直接開けます。\n\nすするanki・航海日誌・すする帳簿は今まで通り、それぞれ別のアプリです（データ・ウィジェット・アプリの自動更新もそれぞれ）。すする学習は、すするankiのアプリの中で開きます。", 12, DIM, false);
         hint.setPadding(0, dp(6), 0, 0);
         set.addView(hint);
 

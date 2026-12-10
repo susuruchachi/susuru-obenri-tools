@@ -2,9 +2,10 @@
 <resources>
     <string name="appName">すするアプリ</string>
     <string name="widgetName">すするアプリ</string>
-    <string name="widgetDescription">すするanki・航海日誌・すする帳簿をすぐ開く</string>
+    <string name="widgetDescription">すするanki・航海日誌・すする帳簿・すする学習をすぐ開く</string>
     <string name="scAnki">すするanki</string>
     <string name="scKoukai">航海日誌</string>
     <string name="scKashikari">すする帳簿</string>
+    <string name="scStudy">すする学習</string>
     <string name="scHome">ランチャー</string>
 </resources>
