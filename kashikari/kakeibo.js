@@ -601,21 +601,29 @@ const Kakeibo = (ctx) => {
   }
   // 支出・収入・振替のシート：どのお札・小銭を出した（入れた）か
   // 収入といっしょに受け取った、借りた・出してもらうお金（例：1万円札で、お小遣い 6000 ＋ 病院代 4000）
-  const withAmt = (X) => (X.kind === 'income' ? (X.wOn ? calc(X.wAmount) : X.withEntry ? X.withEntry.amount : 0) : 0);
+  // 新しく入れるとき（wOn）は、金額の欄が「受け取った合計」（借りた分もふくむ）。保存すると、収入は合計から借りた分を引いた額になる
+  //   もう入っている記録（withEntry）は、金額の欄が収入の分だけ
+  const withAmt = (X) => (X.kind === 'income' && !X.wOn && X.withEntry ? X.withEntry.amount : 0);
+  function withSplit(X) {
+    const tot = calc(X.amount), wa = calc(X.wAmount);
+    if (!tot || !wa) return '';
+    return wa >= tot ? '<span style="color:var(--danger-text)">⚠️ 借りた分が、受け取った合計より多いです</span>' : `収入 <b class="num">${yen(tot - wa)}</b> ＋ 借りた分 <b class="num">${yen(wa)}</b> ＝ 受け取った合計 ${yen(tot)}`;
+  }
   function withField(X) {
     if (X.withEntry) {
       const e = (ctx.S().personal || []).find((x) => x.id === X.withEntry.entry);
-      return `<p class="hint">🤝 いっしょに受け取った：${e ? `${esc(e.who)} から ${esc(e.title || '')} ` : ''}<span class="num">${yen(X.withEntry.amount)}</span>（自分の帳簿の記録で直せます）。お札・小銭は、この分もふくめて入れます。</p>`;
+      return `<p class="hint">🤝 上の金額は収入の分だけです。いっしょに受け取った：${e ? `${esc(e.who)} から ${esc(e.title || '')} ` : ''}<span class="num">${yen(X.withEntry.amount)}</span>（自分の帳簿の記録で直せます）。お札・小銭は、この分もふくめて入れます。</p>`;
     }
     if (X.id) return '';
     if (!X.wOn) return '<div class="row"><button type="button" class="btn small" data-act="kb-with" data-v="1">🤝 借りた・出してもらうお金も、いっしょに受け取った</button></div>';
     const seg = (v, t) => `<button type="button" data-act="kb-wkind" data-v="${v}" aria-pressed="${X.wKind === v}">${t}</button>`;
     return `<fieldset><legend>🤝 いっしょに受け取ったお金 <button type="button" class="btn link" data-act="kb-with" data-v="0">やめる</button></legend>
-      <p class="hint">例：1万円札で、お小遣い 6,000円 と 病院代 4,000円 をもらった → 上の金額は 6000、ここに 4000。お札・小銭は 1万円×1 を入れます。</p>
+      <p class="hint">例：1万円札で、お小遣い 6,000円 と 病院代 4,000円 をもらった → 上の金額は受け取った合計の 10000、ここに 4000。収入は 6,000円 として入ります。お札・小銭は 1万円×1 を入れます。</p>
       <div class="seg">${seg('advance', '出してもらう（使ったあまりを返す）')}${seg('loan', '借りた（ぜんぶ返す）')}</div>
       <div class="two"><div class="field"><label for="kw-amt">その金額</label><div class="yen"><span>¥</span><input id="kw-amt" inputmode="numeric" data-bind="sheet.wAmount" value="${esc(X.wAmount)}" placeholder="4000"></div></div>
         <div class="field"><label for="kw-who">だれから？</label><input id="kw-who" maxlength="30" data-bind="sheet.wWho" value="${esc(X.wWho)}" placeholder="例：お母さん"></div></div>
       <div class="field"><label for="kw-title">なにの分？</label><input id="kw-title" maxlength="60" data-bind="sheet.wTitle" value="${esc(X.wTitle)}" placeholder="例：病院代"></div>
+      <p class="hint" id="kb-wsplit">${withSplit(X)}</p>
       <p class="hint">自分の帳簿に「借りた」記録として入ります。${X.wKind === 'advance' ? 'そこで「使った」と「あまりを返した」を記録できます。' : ''}</p></fieldset>`;
   }
   function cashSides(X) {
@@ -801,7 +809,7 @@ const Kakeibo = (ctx) => {
         ${ctx.foot('🛒 買った')}`;
       return `<div><div class="seg">${seg('expense', '支出')}${seg('income', '収入')}${seg('transfer', '振替')}</div></div>
         <div class="two">
-          <div class="field"><label for="kb-amount">金額（1200+300 のような足し算もOK）</label><div class="yen"><span>¥</span><input id="kb-amount" inputmode="text" data-bind="sheet.amount" value="${esc(X.amount)}" placeholder="0"></div><span class="hint" id="kb-calc"></span></div>
+          <div class="field"><label for="kb-amount">${X.kind === 'income' && X.wOn ? '受け取った合計（借りた分もふくむ）' : '金額（1200+300 のような足し算もOK）'}</label><div class="yen"><span>¥</span><input id="kb-amount" inputmode="text" data-bind="sheet.amount" value="${esc(X.amount)}" placeholder="0"></div><span class="hint" id="kb-calc"></span></div>
           <div class="field"><label for="kb-date">日付</label><input id="kb-date" type="date" data-bind="sheet.date" value="${esc(X.date)}"></div>
         </div>
         ${X.kind === 'transfer'
@@ -898,6 +906,7 @@ const Kakeibo = (ctx) => {
     const pv = document.getElementById('sf-preview');
     if (X && pv && X.sheetKind === 'kb-shift') { const r = settings().recurring.find((y) => y.id === X.rec); if (r) pv.innerHTML = shiftPreview(X, r); }
     if (X && X.kind && el) el.textContent = hasOp(X.amount) ? `＝ ${yen(calc(X.amount))}` : '';
+    if (X && X.sheetKind === 'kb-tx' && X.wOn) { const w = document.getElementById('kb-wsplit'); if (w) w.innerHTML = withSplit(X); }
     if (X && X.sheetKind === 'kb-tx' && X.cashOpen) { const st = document.getElementById('kb-cu-status'); if (st) st.innerHTML = cashStatus(X); }
     if (X && X.sheetKind === 'kb-adjust' && X.count && X.counts) {
       const tot = document.getElementById('kb-cointotal'), act = document.getElementById('kb-actual');
@@ -951,15 +960,17 @@ const Kakeibo = (ctx) => {
       if (X.kind === 'income' && !X.id && X.wOn) {
         const wa = calc(X.wAmount);
         if (wa <= 0) return ctx.sheetErr('いっしょに受け取ったお金の金額を入れてください');
+        if (wa >= amount) return ctx.sheetErr('上の金額には、借りた分もふくめた受け取った合計を入れてください');
         if (!X.wWho.trim()) return ctx.sheetErr('いっしょに受け取ったお金を、だれから受け取ったか入れてください');
         withNew = { id: 'w' + rid(), body: { dir: 'borrowed', kind: X.wKind === 'loan' ? 'loan' : 'advance', who: X.wWho.trim(), title: X.wTitle.trim(), date: X.date, amount: wa, memo: '', due: '', repayments: [] } };
         body.withEntry = { entry: withNew.id, amount: wa };
+        body.amount = amount - wa;
       }
       // お札・小銭（シートに出ている側だけ）
       { const sides = cashSides(X).map((x) => x[0]), co = cleanCounts(X.cashOut), ci = cleanCounts(X.cashIn);
         if (sides.includes('out') && hasCounts(co)) body.cashOut = co;
         if (sides.includes('in') && hasCounts(ci)) body.cashIn = ci; }
-      const label = X.id ? '✓ 直しました' : `✓ ${X.kind === 'income' ? '収入' : X.kind === 'transfer' ? '振替' : '支出'} ${yen(amount)} を入れました${withNew ? `（${withNew.body.who} からの ${yen(withNew.body.amount)} も）` : ''}`;
+      const label = X.id ? '✓ 直しました' : `✓ ${X.kind === 'income' ? '収入' : X.kind === 'transfer' ? '振替' : '支出'} ${yen(body.amount)} を入れました${withNew ? `（${withNew.body.who} からの ${yen(withNew.body.amount)} も）` : ''}`;
       if (withNew) {
         // 借りた記録を自分の帳簿に書き、家計簿ではこの収入とおなじ口座に入れる（お札・小銭はこの収入の方に）
         run(KStore.savePersonal(withNew.id, withNew.body));
@@ -979,7 +990,7 @@ const Kakeibo = (ctx) => {
         return ctx.closeSheet();
       }
       if (!X.id && X.kind === 'income' && (X.moves || []).length) {
-        const id = KStore.newKbId('tx'), mv = moveTx(X, amount, id, X.date, X.title.trim() || catOf('income', X.cat).name);
+        const id = KStore.newKbId('tx'), mv = moveTx(X, body.amount, id, X.date, X.title.trim() || catOf('income', X.cat).name);
         if (mv.err) return ctx.sheetErr(mv.err);
         run(KStore.kbBatch([{ op: 'set', col: 'tx', id, body }, ...mv.ops]), mv.ops.length ? `${label}（${mv.ops.length}か所に移した）` : label);
       } else run(KStore.saveTx(X.id, body), label);
