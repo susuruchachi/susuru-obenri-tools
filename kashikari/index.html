@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>すする帳簿</title>
 <meta name="description" content="きょうだい・家族のお金の貸し借りを、みんなの端末で見られる帳簿。書けるのは貸した本人だけ。家計簿・ほしい物リストも。" />
 <!-- リンクを共有したときの表示（LINE・Discord・X など） -->
@@ -31,6 +31,43 @@
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+<!-- ★ すする暗記と同じ：ダブルタップやピンチで画面が拡大されないようにする -->
+<style>
+*, *::before, *::after { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iPhone では16px未満の入力欄をタップすると拡大されて戻せなくなるので、入力欄の文字を16pxにそろえる */
+@supports (-webkit-touch-callout: none) {
+  input[type="text"], input[type="number"], input[type="search"], input[type="email"], input[type="url"], input[type="tel"], input[type="password"], input[type="date"], input[type="time"], input[type="datetime-local"], input:not([type]), textarea, select { font-size: 16px !important; }
+}
+</style>
+<script>
+(function () {
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', function (e) {
+    const now = Date.now();
+    if (now - lastTouchEnd < 350 && e.touches.length === 0) {
+      const t = e.target;
+      if (t && t.closest && !t.closest('input, textarea, select, [contenteditable="true"]')) {
+        e.preventDefault(); // ダブルタップ拡大を止める（代わりにタップとして扱う）
+        if (typeof t.click === 'function') t.click();
+        else if (t.parentElement) t.parentElement.click();
+      }
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+  ['gesturestart', 'gesturechange'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  // 入力欄から離れたときに拡大されたままなら元の倍率に戻す
+  document.addEventListener('focusout', function () {
+    const vv = window.visualViewport;
+    if (!vv || vv.scale <= 1.01) return;
+    const meta = document.querySelector('meta[name="viewport"]'); if (!meta) return;
+    const c = meta.getAttribute('content');
+    meta.setAttribute('content', c + ', minimum-scale=1.0');
+    setTimeout(function () { meta.setAttribute('content', c); }, 300);
+  });
+})();
+</script>
 </head>
 <body>
 <div class="shell">
