@@ -120,8 +120,18 @@
     queued = true;
     requestAnimationFrame(() => { queued = false; draw(); });
   }
+  // 日付・時刻・えらぶ入力（カレンダーなどが端末の画面で開くもの）
+  const PICKER_TYPES = ['date', 'time', 'datetime-local', 'month', 'week'];
+  const isPicker = (el) => !!el && ((el.tagName === 'INPUT' && PICKER_TYPES.includes(el.type)) || el.tagName === 'SELECT');
+  let drawHeld = false;
   function draw() {
     const a = document.activeElement;
+    // カレンダーを開いている入力を描き直すと、Android はカレンダーが閉じ、iPad はアプリが落ちる。
+    // 開いているあいだは描き直さず、入力から離れたら描く（データが届いても、そのときまで待つ）
+    if (isPicker(a) && $('#main').contains(a)) {
+      if (!drawHeld) { drawHeld = true; a.addEventListener('blur', () => { drawHeld = false; render(); }, { once: true }); }
+      return;
+    }
     const f = a && a.id && $('#main').contains(a) ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
     $('#syncBtn').textContent = syncLabel();
     $('#syncBtn').classList.toggle('on', !!(S.user && S.online && !S.pending));
@@ -1334,8 +1344,11 @@
         (err) => { X.busy = false; if (U.sheet === X) sheetErr(err.message || '写真を読めませんでした'); });
     }
   });
+  // ボタンを押したら、日付の入力から離れる（iOS はボタンを押してもフォーカスが動かないので、描き直しを待たせないように）
+  const leavePicker = (e) => { const a = document.activeElement; if (isPicker(a) && a !== e.target) a.blur(); };
   document.addEventListener('submit', (e) => {
     e.preventDefault();
+    leavePicker(e);
     const k = e.target.dataset.form;
     if (k === 'login') doLogin('email');
     else if (k === 'repay') saveRepay();
@@ -1346,6 +1359,7 @@
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-act]');
     if (!el) return;
+    leavePicker(e);
     const a = el.dataset.act, d = el.dataset;
     if (a === 'backdrop') { if (e.target === el) closeSheet(); return; }
     switch (a) {
