@@ -389,3 +389,11 @@ img.receipt.big { max-height: none; width: 100%; }
 .cu-have { display: block; font-size: .62rem; opacity: .75; text-align: center; }
 .cu-have.neg { color: var(--danger-text); opacity: 1; font-weight: 600; }
 .coin-row .cu-have { display: inline; margin-left: 6px; }
+/* 統計：割合の帯・分類の点・割合の棒 */
+.kb-ratio { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 6px 0 10px; background: var(--chart-line); }
+.kb-ratio span { display: block; height: 100%; }
+.kb-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.kb-pbar { display: block; height: 5px; margin-top: 4px; border-radius: 3px; background: color-mix(in srgb, var(--chart-line) 60%, transparent); overflow: hidden; }
+.kb-pbar span { display: block; height: 100%; border-radius: 3px; }
+/* ポイント */
+.kb-pts { margin: 10px 0; padding: 8px 10px; border: 1px dashed var(--chart-line); border-radius: 10px; }
