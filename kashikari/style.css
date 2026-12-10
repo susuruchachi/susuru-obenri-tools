@@ -381,3 +381,7 @@ img.receipt.big { max-height: none; width: 100%; }
 .cu-add { width: 100%; background: transparent; border: 0; color: var(--parchment); font-size: .78rem; padding: 4px 0; cursor: pointer; }
 .cu-n { font-family: var(--font-mono); font-size: .8rem; color: var(--brass-bright); min-height: 1.1em; }
 .cu-minus { position: absolute; top: -8px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--chart-line); background: var(--ink-panel-2); color: var(--parchment); font-size: .8rem; line-height: 1; padding: 0; cursor: pointer; }
+/* 通帳：同じ日の順番を入れ替える・何時ごろ */
+.kb-mv { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.kb-mv .btn.small { padding: 2px 8px; min-height: 0; }
+.kb-time .row { align-items: center; gap: 8px; }

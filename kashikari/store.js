@@ -91,6 +91,10 @@
       // 支払い・収入・振替で出した（cashOut）・入った（cashIn：おつり・収入・振替の先）お札と小銭の枚数
       cashOut: coinMap(v.cashOut), cashIn: coinMap(v.cashIn),
       coins: v.coins && typeof v.coins === 'object' ? Object.fromEntries(Object.entries(v.coins).filter(([k, n]) => /^\d{1,5}$/.test(k) && num(n) > 0).map(([k, n]) => [k, num(n)])) : null, // wish：どのほしい物のために貯めた振替か（wdir out は取り崩し）
+      // 同じ日の中での順番：at（並べる時刻 ms。なければ createdAt）・time（何時ごろ HH:MM。なくてもいい）
+      at: num(v.at), time: /^\d{2}:\d{2}$/.test(v.time || '') ? v.time : '',
+      // 残高を合わせた記録：そのときのほんとうの残高（あれば、合わせる額は前の記録から毎回計算する）
+      target: typeof v.target === 'number' && isFinite(v.target) ? Math.round(v.target) : null,
       createdAt: num(v.createdAt), updatedAt: num(v.updatedAt),
     };
   }
