@@ -2,11 +2,17 @@
 <!-- すするアプリ（Android のランチャー）：すするanki・航海日誌・すする帳簿の Android アプリを開くだけのアプリ（ホーム画面のウィジェット付き） -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- ★【1.2.0】このランチャー自身の更新（SelfUpdater）：新しい APK をダウンロードして、上から入れる -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- 3つのアプリが入っているか・アイコンを見る（Android 11 からは、ここに書いたアプリしか見えない） -->
     <queries>
         <package android:name="io.github.susuruchachi.susuruanki" />
         <package android:name="io.github.susuruchachi.koukainisshi" />
         <package android:name="io.github.susuruchachi.kashikari" />
+        <package android:name="io.github.susuruchachi.susurustudy" />
     </queries>
 
     <application
@@ -42,5 +48,9 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_launcher_info" />
         </receiver>
+
+        <!-- ★【1.2.0】自分の更新：入れた結果・閉じて1分後に起こす（SelfUpdateReceiver）、裏で新しい版を見る（UpdateJob） -->
+        <receiver android:name=".SelfUpdateReceiver" android:exported="false" />
+        <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
     </application>
 </manifest>

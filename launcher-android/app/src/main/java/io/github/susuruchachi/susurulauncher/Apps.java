@@ -2,6 +2,7 @@ package io.github.susuruchachi.susurulauncher;
 
 // 開くアプリの一覧（すするanki・航海日誌・すする帳簿・すする学習）と、開く・アイコンを取る
 // ★ すする学習は、すするanki のアプリの中のページ（study/）。すするanki のアプリでその URL を開く
+// ★【1.2.0】すする学習のアプリ（io.github.susuruchachi.susurustudy）が入っていれば、そちらを開く
 // 3つのアプリはそれぞれ別の Android アプリのまま。入っていなければ、その APK をダウンロードするページを開く
 
 import android.content.ActivityNotFoundException;
@@ -32,6 +33,11 @@ final class Apps {
             "https://susuruchachi.github.io/-anki0.02.03.000-0-c/study/"),
     };
 
+    static final String STUDY_PKG = "io.github.susuruchachi.susurustudy";
+    static final String STUDY_APK = "https://susuruchachi.github.io/susuru-obenri-tools/apk/susuru-study.apk";
+
+    static boolean hasPkg(Context c, String pkg) { return c.getPackageManager().getLaunchIntentForPackage(pkg) != null; }
+
     static final String PREFS = "launcher";
     static final String LAST = "last";
     static final String AUTO = "autoOpenLast";
@@ -42,6 +48,11 @@ final class Apps {
     }
 
     static Intent launchIntent(Context c, App a) {
+        if ("study".equals(a.key) && hasPkg(c, STUDY_PKG)) {
+            Intent s = c.getPackageManager().getLaunchIntentForPackage(STUDY_PKG);
+            s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return s;
+        }
         Intent i = c.getPackageManager().getLaunchIntentForPackage(a.pkg);
         if (i != null && a.url != null) i = new Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).setPackage(a.pkg);
         if (i != null) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -51,7 +62,10 @@ final class Apps {
     static boolean installed(Context c, App a) { return launchIntent(c, a) != null; }
 
     static Drawable icon(Context c, App a) {
-        if (a.url != null) return c.getDrawable(R.drawable.ic_study);
+        if (a.url != null) {
+            if (hasPkg(c, STUDY_PKG)) try { return c.getPackageManager().getApplicationIcon(STUDY_PKG); } catch (PackageManager.NameNotFoundException ignored) {}
+            return c.getDrawable(R.drawable.ic_study);
+        }
         try { return c.getPackageManager().getApplicationIcon(a.pkg); } catch (PackageManager.NameNotFoundException e) { return null; }
     }
 
@@ -72,7 +86,7 @@ final class Apps {
                 c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(LAST, a.key).apply();
                 return true;
             }
-            c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(a.apk)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            c.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("study".equals(a.key) ? STUDY_APK : a.apk)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (ActivityNotFoundException ignored) {}
         return false;
     }
