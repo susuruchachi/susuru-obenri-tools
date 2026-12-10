@@ -1258,11 +1258,19 @@ const Kakeibo = (ctx) => {
       case 'kb-mv-up': case 'kb-mv-down': moveInDay(d.id, a === 'kb-mv-up'); return 'done';
       case 'kb-with': if (X) { X.wOn = d.v === '1'; ctx.drawSheet(); } return 'done';
       case 'kb-wkind': if (X) { X.wKind = d.v; ctx.drawSheet(); } return 'done';
-      case 'kb-cu-open': if (X) { X.cashOpen = true; X.cashOut = X.cashOut || {}; X.cashIn = X.cashIn || {}; ctx.drawSheet(); } return 'done';
-      case 'kb-cu-close': if (X) { X.cashOpen = false; X.cashOut = {}; X.cashIn = {}; ctx.drawSheet(); } return 'done';
-      case 'kb-cu': if (X) { const c = d.side === 'out' ? X.cashOut : X.cashIn; const n = Math.max(0, (+c[d.k] || 0) + +d.v); if (n) c[d.k] = String(n); else delete c[d.k]; ctx.drawSheet(); } return 'done';
-      case 'kb-cu-clear': if (X) { if (d.side === 'out') X.cashOut = {}; else X.cashIn = {}; ctx.drawSheet(); } return 'done';
-      case 'kb-cu-change': if (X) { X.cashIn = makeChange(countSum(cleanCounts(X.cashOut)) - calc(X.amount)); ctx.drawSheet(); } return 'done';
+      // お札・小銭のボタン：シート（X）か、返済を記録する欄（U.repay.cash）に
+      case 'kb-cu-open': case 'kb-cu-close': case 'kb-cu': case 'kb-cu-clear': case 'kb-cu-change': {
+        const R = ctx.U().repay, C = X || (R && R.cash);
+        if (!C) return 'done';
+        if (!X && R) C.amount = R.amount;
+        if (a === 'kb-cu-open') { C.cashOpen = true; C.cashOut = C.cashOut || {}; C.cashIn = C.cashIn || {}; }
+        if (a === 'kb-cu-close') { C.cashOpen = false; C.cashOut = {}; C.cashIn = {}; }
+        if (a === 'kb-cu') { const c = d.side === 'out' ? C.cashOut : C.cashIn; const n = Math.max(0, (+c[d.k] || 0) + +d.v); if (n) c[d.k] = String(n); else delete c[d.k]; }
+        if (a === 'kb-cu-clear') { if (d.side === 'out') C.cashOut = {}; else C.cashIn = {}; }
+        if (a === 'kb-cu-change') C.cashIn = makeChange(countSum(cleanCounts(C.cashOut)) - calc(C.amount));
+        if (X) { ctx.drawSheet(); return 'done'; }
+        return 'render';
+      }
       case 'kb-rend': if (X) { X.endMode = d.v; ctx.drawSheet(); } return 'done';
       case 'kb-rskip': if (X) { X.skip = (X.skip || []).includes(d.v) ? X.skip.filter((p) => p !== d.v) : [...(X.skip || []), d.v]; ctx.drawSheet(); } return 'done';
       case 'kb-rocc-all': if (X) { X.occAll = true; ctx.drawSheet(); } return 'done';
@@ -1986,5 +1994,17 @@ const Kakeibo = (ctx) => {
     return { m: +m.slice(5, 7), exp: x.exp, inc: x.inc, budget: b };
   }
 
-  return { view, sheetBody, title, submit, click, afterDraw, fillRecurring, widget, dueItems, publishLink, forecast, state: KB, has: (k) => k.startsWith('kb-') };
+  // 返済を記録する欄のお札・小銭（app.js から）：C = { kind: lendout|lendin, ckind, account, amount, cashOut, cashIn, cashOpen }
+  const lendAcct = (parentKey) => { const L = settings().lend; return (L.links[parentKey] || {}).account || L.account; };
+  function saveVCash(key, C) {
+    if (!C || !C.cashOpen) return;
+    const sides = cashSides(C).map((x) => x[0]), co = cleanCounts(C.cashOut), ci = cleanCounts(C.cashIn);
+    const link = { ...(settings().lend.links[key] || {}) };
+    if (sides.includes('out') && hasCounts(co)) link.cashOut = co;
+    if (sides.includes('in') && hasCounts(ci)) link.cashIn = ci;
+    if (!link.cashOut && !link.cashIn) return;
+    const s = settings();
+    saveSettings({ ...s, lend: { ...s.lend, links: { ...s.lend.links, [key]: link } } });
+  }
+  return { cashForm: (C) => cashUseBody(C), lendAcct, saveVCash, view, sheetBody, title, submit, click, afterDraw, fillRecurring, widget, dueItems, publishLink, forecast, state: KB, has: (k) => k.startsWith('kb-') };
 };
