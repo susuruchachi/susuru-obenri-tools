@@ -433,9 +433,11 @@
       <ul class="shares">${shares}</ul>${actions}</article>`;
   }
 
-  function repayForm(rest) {
+  function repayForm(rest, adv) {
     const R = U.repay;
     return `<form class="mini-form" data-form="repay">
+      ${adv ? `<div class="seg"><button type="button" data-act="repay-used" data-v="1" aria-pressed="${!!R.used}">${adv === 'lent' ? '使った（あずけた先で）' : '使った'}</button><button type="button" data-act="repay-used" data-v="0" aria-pressed="${!R.used}">${adv === 'lent' ? 'あまりを返してもらった' : 'あまりを返した'}</button></div>
+      ${R.used ? `<div class="field"><label for="rp-note">なにに使った？</label><input id="rp-note" maxlength="60" data-bind="repay.note" value="${esc(R.note || '')}" placeholder="例：病院代"></div>` : ''}` : ''}
       <div class="row">
         <div class="field"><label for="rp-amount">返してもらった金額</label><div class="yen"><span>¥</span><input id="rp-amount" inputmode="numeric" data-bind="repay.amount" value="${esc(R.amount)}"></div></div>
         <div class="field"><label for="rp-date">日付</label><input id="rp-date" type="date" class="plain-input" data-bind="repay.date" value="${esc(R.date)}"></div>
@@ -841,14 +843,14 @@
     const tag = rest === 0 ? '<span class="tag ok">完済</span>' : paid ? '<span class="tag part">一部返済</span>' : '<span class="tag due">まだ</span>';
     const hist = e.repayments.length ? `<ul class="history">${e.repayments.map((rp) => {
       const conf = U.confirm && U.confirm.kind === 'prep' && U.confirm.id === e.id && U.confirm.rid === rp.id;
-      return `<li><span class="mono">${esc(fmtDate(rp.date))}</span><span class="num">${yen(rp.amount)}</span>${lent ? '返してもらった' : '返した'}
+      return `<li><span class="mono">${esc(fmtDate(rp.date))}</span><span class="num">${yen(rp.amount)}</span>${rp.used ? `使った${rp.note ? `（${esc(rp.note)}）` : ''}` : lent ? '返してもらった' : '返した'}
         ${conf ? `<span class="confirm"><span>取り消す？</span><button class="btn small danger" data-act="prep-del-yes">取り消す</button><button class="btn small" data-act="confirm-no">やめる</button></span>`
           : `<button class="x" data-act="prep-del" data-id="${esc(e.id)}" data-rid="${esc(rp.id)}">取り消す</button>`}</li>`;
     }).join('')}</ul>` : '';
     const open = U.repay && U.repay.scope === 'personal' && U.repay.id === e.id;
     const conf = U.confirm && U.confirm.kind === 'pentry' && U.confirm.id === e.id;
     return `<article class="entry${rest === 0 ? ' done' : ''}">${rest === 0 ? '<div class="stamp">完済</div>' : ''}
-      <div class="entry-head"><h3>${esc(e.title || '（内容なし）')}</h3><time>${esc(fmtDate(e.date))}</time></div>
+      <div class="entry-head"><h3>${esc(e.title || '（内容なし）')}${e.kind === 'advance' ? ` <small class="tag soft">${e.dir === 'lent' ? 'あずけた' : '出してもらう'}</small>` : ''}</h3><time>${esc(fmtDate(e.date))}</time></div>
       <div class="share-main"><div>
         <span class="share-name">${lent ? `あなた<span class="arrow">→</span>${esc(e.who || '（名前なし）')}` : `${esc(e.who || '（名前なし）')}<span class="arrow">→</span>あなた`}</span>
         <div class="figures"><span>${lent ? '貸した' : '借りた'} <span class="num">${yen(e.amount)}</span></span><span>返済 <span class="num">${yen(paid)}</span></span><span class="rest">残り <span class="num">${yen(rest)}</span></span></div>
@@ -856,7 +858,7 @@
       </div>${tag}</div>
       ${e.memo ? `<p class="memo">${esc(e.memo)}</p>` : ''}
       ${hist}
-      ${rest > 0 ? (open ? repayForm(rest).replace('返してもらった金額', lent ? '返してもらった金額' : '返した金額') : `<div class="row"><button class="btn small" data-act="prepay-open" data-id="${esc(e.id)}">${lent ? '返してもらった' : '返した'}を記録</button></div>`) : ''}
+      ${rest > 0 ? (open ? repayForm(rest, e.kind === 'advance' ? e.dir : '').replace('返してもらった金額', U.repay.used ? '使った金額' : lent ? '返してもらった金額' : '返した金額') : `<div class="row"><button class="btn small" data-act="prepay-open" data-id="${esc(e.id)}">${e.kind === 'advance' ? '使った・あまりを記録' : `${lent ? '返してもらった' : '返した'}を記録`}</button></div>`) : ''}
       <div class="row end">${conf
         ? `<span class="confirm"><span>この記録を消しますか？</span><button class="btn small danger" data-act="pentry-del-yes">消す</button><button class="btn small" data-act="confirm-no">やめる</button></span>`
         : `<button class="btn small" data-act="pentry-edit" data-id="${esc(e.id)}">直す</button><button class="btn small danger" data-act="pentry-del" data-id="${esc(e.id)}">消す</button>`}</div>
@@ -1120,11 +1122,14 @@
     openSheet('pentry', {
       id: e ? e.id : null, dir: e ? e.dir : 'lent', who: e ? e.who : '', title: e ? e.title : '', date: e ? e.date || today() : today(),
       amount: e ? String(e.amount) : '', memo: e ? e.memo : '', paid: e ? entryStat(e).paid : 0, createdAt: e ? e.createdAt : 0, due: e ? e.due : '',
+      kind: e ? e.kind || 'loan' : 'loan',
     });
   }
   function pentryBody(X) {
     const names = [...new Set(S.personal.map((e) => e.who).filter(Boolean))];
     return `<div><div class="seg"><button type="button" data-act="pe-dir" data-v="lent" aria-pressed="${X.dir === 'lent'}">貸した</button><button type="button" data-act="pe-dir" data-v="borrowed" aria-pressed="${X.dir === 'borrowed'}">借りた</button></div></div>
+      <fieldset><legend>どんな${X.dir === 'lent' ? '貸し' : '借り'}？</legend><div class="seg"><button type="button" data-act="pe-kind" data-v="loan" aria-pressed="${X.kind !== 'advance'}">ふつう（ぜんぶ返す）</button><button type="button" data-act="pe-kind" data-v="advance" aria-pressed="${X.kind === 'advance'}">${X.dir === 'lent' ? 'あずけた（使ったあまりを返してもらう）' : '出してもらう（使ったあまりを返す）'}</button></div>
+        ${X.kind === 'advance' ? `<p class="hint">${X.dir === 'lent' ? '買い物などをたのんで、お金をあずけたとき。使った分は返してもらわず、あまりだけ返してもらいます。' : '病院代など、親が代わりに出してくれるお金を受け取ったとき。使った分は返さず、あまりだけ返します。'}「使った」と「返した」を分けて記録できます。</p>` : ''}</fieldset>
       <div class="two">
         <div class="field"><label for="pe-who">${X.dir === 'lent' ? 'だれに貸した？' : 'だれに借りた？'}</label><input id="pe-who" maxlength="30" list="pe-names" data-bind="sheet.who" value="${esc(X.who)}" placeholder="例：たけし"><datalist id="pe-names">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
         <div class="field"><label for="pe-date">日付</label><input id="pe-date" type="date" data-bind="sheet.date" value="${esc(X.date)}"></div>
@@ -1145,7 +1150,7 @@
     if (amount <= 0) return sheetErr('金額を入れてください');
     if (X.paid > amount) return sheetErr(`もう ${yen(X.paid)} 返済しているので、それより少なくはできません`);
     const prev = X.id ? S.personal.find((e) => e.id === X.id) : null;
-    run(KStore.savePersonal(X.id, { dir: X.dir, who: X.who.trim(), title: X.title.trim(), date: X.date, amount, memo: X.memo.trim(), due: X.due || '', repayments: prev ? prev.repayments : [], createdAt: X.createdAt || 0 }), X.id ? '✓ 直しました' : '✓ 記録しました');
+    run(KStore.savePersonal(X.id, { dir: X.dir, who: X.who.trim(), title: X.title.trim(), date: X.date, amount, memo: X.memo.trim(), due: X.due || '', repayments: prev ? prev.repayments : [], createdAt: X.createdAt || 0, kind: X.kind === 'advance' ? 'advance' : 'loan' }), X.id ? '✓ 直しました' : '✓ 記録しました');
     closeSheet();
   }
 
@@ -1291,7 +1296,9 @@
       if (amt <= 0) return toast('金額を入れてください', true);
       if (amt > rest) return toast(`残りは ${yen(rest)} です`, true);
       U.repay = null; render();
-      run(KStore.savePersonal(e.id, { ...e, id: undefined, repayments: [...e.repayments, { id: rid(), date: R.date, amount: amt }] }), rest === amt ? '✓ 完済になりました' : '✓ 返済を記録しました');
+      const rp = { id: rid(), date: R.date, amount: amt };
+      if (e.kind === 'advance' && R.used) { rp.used = true; rp.note = (R.note || '').trim().slice(0, 60); }
+      run(KStore.savePersonal(e.id, { ...e, id: undefined, repayments: [...e.repayments, rp] }), rest === amt ? '✓ 完済になりました' : rp.used ? '✓ 使った分を記録しました' : '✓ 返済を記録しました');
     }
   }
   function sendClaim() {
@@ -1406,8 +1413,10 @@
       case 'ld-mode': if (U.sheet) { U.sheet.mode = d.v; drawSheet(); } return;
       case 'ld-toggle': if (U.sheet) { const X = U.sheet, i = X.selected.indexOf(d.to); if (i >= 0) { if (X.paid[d.to] > 0) return; X.selected.splice(i, 1); } else X.selected.push(d.to); drawSheet(); } return;
       case 'pe-dir': if (U.sheet) { U.sheet.dir = d.v; drawSheet(); } return;
+      case 'pe-kind': if (U.sheet) { U.sheet.kind = d.v; drawSheet(); } return;
+      case 'repay-used': if (U.repay) { U.repay.used = d.v === '1'; if (U.repay.used && !U.repay.note) { const x = S.personal.find((y) => y.id === U.repay.id); U.repay.note = x ? x.title : ''; } } break;
       case 'repay-open': { const l = myLoan(d.id), s = l && l.shares.find((x) => x.to === d.to); U.repay = { scope: 'loan', id: d.id, to: d.to, amount: s ? String(shareStat(s).rest) : '', date: today() }; U.confirm = null; break; }
-      case 'prepay-open': { const x = S.personal.find((y) => y.id === d.id); U.repay = { scope: 'personal', id: d.id, amount: x ? String(entryStat(x).rest) : '', date: today() }; U.confirm = null; break; }
+      case 'prepay-open': { const x = S.personal.find((y) => y.id === d.id), adv = x && x.kind === 'advance'; U.repay = { scope: 'personal', id: d.id, amount: x && !adv ? String(entryStat(x).rest) : '', date: today(), used: adv, note: adv ? x.title : '' }; U.confirm = null; break; }
       case 'repay-full': {
         const R = U.repay; if (!R) return;
         if (R.scope === 'loan') { const l = myLoan(R.id), s = l && l.shares.find((x) => x.to === R.to); if (s) R.amount = String(shareStat(s).rest); }
