@@ -1,6 +1,6 @@
 // すするアプリ（Android のランチャー）：すするanki・航海日誌・すする帳簿の Android アプリを、1つのところから開く
 // 3つのアプリはそれぞれ今まで通り（データ・ウィジェット・自動更新もそれぞれ）。このアプリは開くだけなので、作り直すことはほとんど無い
-// 作り直すときは versionCode を1つ上げる
+// 作り直すときは versionCode を1つ上げる（★1.2.0 から、入っているアプリは apk/susuru-launcher.json を見て自動で更新する）
 plugins {
     id 'com.android.application'
 }
@@ -13,8 +13,8 @@ android {
         applicationId 'io.github.susuruchachi.susurulauncher'
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName '1.1.0'
+        versionCode 4
+        versionName '1.2.0'
     }
 
     signingConfigs {

@@ -3,6 +3,7 @@ package io.github.susuruchachi.susurulauncher;
 // ランチャーの画面：すするanki・航海日誌・すする帳簿のタイル。押すとそのアプリを開く（入っていなければダウンロード）
 //  ・アイコンの長押し（shortcuts.xml）：susurulauncher://open?app=… でそのアプリを開く／susurulauncher://home でこの画面
 //  ・設定「起動したら、前に開いたアプリをすぐ開く」：アイコンから開いたとき、この画面を出さずに前のアプリへ
+//  ・★【1.2.0】「📲 アプリの更新」：このランチャー自身の更新を確認・今すぐ更新するボタンと、「自動で更新する」（SelfUpdater）
 // 画面は部品を組み立てて作る（レイアウトのファイルは使わない）
 
 import android.app.Activity;
@@ -30,6 +31,8 @@ import java.util.Locale;
 public class MainActivity extends Activity {
     private static final int INK = 0xFF131E29, PANEL = 0xFF1D2E3D, BRASS = 0xFFE3C384, PARCHMENT = 0xFFEDE6D2, DIM = 0xFF97A8B5, FAINT = 0xFF5E7180;
     private LinearLayout list;
+    private TextView upState;
+    private TextView upBtn;
     private SharedPreferences prefs;
 
     @Override
@@ -48,9 +51,15 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() { super.onStart(); SelfUpdater.listener = this::showUpdate; SelfUpdater.onShown(this); }
+    @Override
+    protected void onStop() { super.onStop(); SelfUpdater.onHidden(this); }
+
+    @Override
     protected void onResume() {
         super.onResume();
         fill();
+        showUpdate();
         LauncherWidget.updateAll(this); // 入れた・消したアプリを、ウィジェットにも
     }
 
@@ -129,9 +138,43 @@ public class MainActivity extends Activity {
         auto.setPadding(0, dp(8), 0, dp(4));
         auto.setOnCheckedChangeListener((b, on) -> prefs.edit().putBoolean(Apps.AUTO, on).apply());
         set.addView(auto);
-        TextView hint = text("この画面に戻るときは、アイコンを長押しして「ランチャー」。アイコンの長押しからは、それぞれのアプリもすぐ開けます。ホーム画面のウィジェット「すするアプリ」からも、それぞれのアプリを直接開けます。\n\nすするanki・航海日誌・すする帳簿は今まで通り、それぞれ別のアプリです（データ・ウィジェット・アプリの自動更新もそれぞれ）。すする学習は、すするankiのアプリの中で開きます。", 12, DIM, false);
+        TextView hint = text("この画面に戻るときは、アイコンを長押しして「ランチャー」。アイコンの長押しからは、それぞれのアプリもすぐ開けます。ホーム画面のウィジェット「すするアプリ」からも、それぞれのアプリを直接開けます。\n\nすするanki・航海日誌・すする帳簿・すする学習は今まで通り、それぞれ別のアプリです（データ・ウィジェット・アプリの自動更新もそれぞれ）。すする学習のアプリが入っていなければ、すするankiのアプリの中で開きます。", 12, DIM, false);
         hint.setPadding(0, dp(6), 0, 0);
         set.addView(hint);
+
+        // ★【1.2.0】このランチャーの更新
+        LinearLayout up = new LinearLayout(this);
+        up.setOrientation(LinearLayout.VERTICAL);
+        up.setPadding(dp(16), dp(14), dp(16), dp(14));
+        up.setBackground(round(PANEL, 20));
+        root.addView(up, sp2());
+        up.addView(text("📲 アプリの更新", 16, PARCHMENT, true));
+        upState = text("", 13, DIM, false);
+        upState.setPadding(0, dp(6), 0, dp(10));
+        up.addView(upState);
+        upBtn = text("🔄 更新を確認する", 15, INK, true);
+        upBtn.setGravity(Gravity.CENTER);
+        upBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        upBtn.setBackground(round(BRASS, 12));
+        upBtn.setClickable(true);
+        upBtn.setFocusable(true);
+        upBtn.setOnClickListener(v -> {
+            if (SelfUpdater.checking || SelfUpdater.installing) return;
+            if (SelfUpdater.ready(this)) SelfUpdater.installNow(this); else SelfUpdater.checkNow(this);
+            showUpdate();
+        });
+        up.addView(upBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Switch autoUp = new Switch(this);
+        autoUp.setText("自動で更新する（新しい版が出たら、閉じているあいだに入れ替える）");
+        autoUp.setTextColor(PARCHMENT);
+        autoUp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        autoUp.setChecked(SelfUpdater.autoOn(this));
+        autoUp.setPadding(0, dp(10), 0, dp(4));
+        autoUp.setOnCheckedChangeListener((b, on) -> { SelfUpdater.setAuto(this, on); showUpdate(); });
+        up.addView(autoUp);
+        TextView uh = text("はじめの1回だけ、Android の「更新しますか？」の確認が出ます（「この提供元のアプリを許可」も）。そのあとは Android 12 以上なら、確認なしで入れ替わります。", 12, DIM, false);
+        uh.setPadding(0, dp(6), 0, 0);
+        up.addView(uh);
 
         String ver = "";
         try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
@@ -141,6 +184,34 @@ public class MainActivity extends Activity {
         root.addView(foot, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(sv);
+    }
+
+    private LinearLayout.LayoutParams sp2() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        return lp;
+    }
+
+    // 「📲 アプリの更新」の表示を、いまのようすに合わせる
+    private void showUpdate() {
+        if (upState == null) return;
+        String me = SelfUpdater.myName(this);
+        long latest = SelfUpdater.latestCode(this), at = SelfUpdater.checkedAt(this);
+        StringBuilder b = new StringBuilder("いまの版：" + me);
+        if (SelfUpdater.checking) { b.append("\n新しい版を確かめています…"); upBtn.setText("確かめています…"); }
+        else if (SelfUpdater.installing) { b.append("\n入れ替えています…"); upBtn.setText("入れ替えています…"); }
+        else if (SelfUpdater.ready(this)) {
+            String n = SelfUpdater.latestName(this);
+            b.append("\n新しい版" + (n.isEmpty() ? "" : "（" + n + "）") + "があります" + (SelfUpdater.canSilent(this) && SelfUpdater.autoOn(this) ? "。この画面を閉じると、1分ほどで入れ替わります" : ""));
+            upBtn.setText("⬆ 今すぐ更新する");
+        } else {
+            if (at > 0) b.append(latest > SelfUpdater.myCode(this) ? "\n新しい版をダウンロードできていません" : "\n最新です");
+            upBtn.setText("🔄 更新を確認する");
+        }
+        if (at > 0) b.append("（" + new SimpleDateFormat("M/d H:mm", Locale.JAPAN).format(new Date(at)) + " に確認）");
+        String err = SelfUpdater.error(this);
+        if (!err.isEmpty()) b.append("\n⚠️ ").append(err);
+        upState.setText(b.toString());
     }
 
     // タイル（開くたびに、入っているかを見直す）

@@ -1,6 +1,6 @@
 # すするアプリ（Android のランチャー：launcher-android/）の APK を作る
 # 作業ブランチでは launcher-android/ を変えて push したときに動く。手で動かすには、このファイルが main にも要る（Actions → launcher-apk → Run workflow）
-# 作った APK を apk/susuru-launcher.apk に置く。開くだけのアプリなので、作り直すのは launcher-android/ を変えたときだけ（versionCode を1つ上げる）
+# 作った APK を apk/susuru-launcher.apk に置く。★ apk/susuru-launcher.json（{code,name,date}）も書く：入っているランチャーはこれを見て自動で更新する（1.2.0 から）。開くだけのアプリなので、作り直すのは launcher-android/ を変えたときだけ（versionCode を1つ上げる）
 # 署名鍵：すする帳簿と同じ Secrets（KASHIKARI_KEYSTORE_B64・KASHIKARI_KEYSTORE_PASSWORD）。無いときは使い捨ての鍵
 #        （中にデータは無いので、鍵が変わって上から入らないときは、アンインストールして入れ直せばよい）
 name: launcher-apk
@@ -56,9 +56,11 @@ jobs:
         run: |
           cp launcher-android/app/build/outputs/apk/release/app-release.apk apk/susuru-launcher.apk
           CODE=$(sed -n 's/^ *versionCode \([0-9]*\).*/\1/p' launcher-android/app/build.gradle)
+          NAME=$(sed -n "s/^ *versionName '\([^']*\)'.*/\1/p" launcher-android/app/build.gradle)
+          printf '{\n  "code": %s,\n  "name": "%s",\n  "date": "%s"\n}\n' "$CODE" "$NAME" "$(TZ=Asia/Tokyo date +%F)" > apk/susuru-launcher.json
           KEY=$([ -n "$LAUNCHER_KEYSTORE" ] && echo "いつもの鍵" || echo "使い捨ての鍵")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apk/susuru-launcher.apk
+          git add apk/susuru-launcher.apk apk/susuru-launcher.json
           git commit -m "すするアプリ（Android のランチャー）の APK（versionCode $CODE・$KEY で署名）を置く" || echo "変更なし"
           git pull --rebase origin "${GITHUB_REF_NAME}" && git push

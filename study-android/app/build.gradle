@@ -1,0 +1,63 @@
+// すする学習の Android アプリ（WebView 版。すする帳簿・航海日誌のアプリと同じしくみ）
+// 中身はウェブ版（すするanki のサイトの study/）を Android の内蔵部品（Android System WebView）で表示する。
+// 画面の中身はウェブ版を更新すれば自動で新しくなる。APK を作り直すのは、このフォルダーを変えたときだけ。
+// 作り直すときは versionCode を1つ上げる。ワークフロー（study-apk.yml）が apk/susuru-study.json を書き、入っているアプリが自動で更新する
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'io.github.susuruchachi.susurustudy'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.susuruchachi.susurustudy'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+
+        def host = 'susuruchachi.github.io'
+        def path = '/-anki0.02.03.000-0-c/'
+        resValue 'string', 'appName', 'すする学習'
+        resValue 'string', 'launchUrl', "https://${host}${path}study/?source=app"
+        resValue 'string', 'loginUrl', "https://${host}${path}study/app-login.html"
+        resValue 'string', 'hostName', host
+        resValue 'string', 'ankiPath', path
+        resValue 'string', 'studyPath', "${path}study/"
+    }
+
+    signingConfigs {
+        release {
+            // 署名鍵は環境変数で渡す（GitHub Actions では、すする帳簿・すするアプリと同じ Secrets の KASHIKARI_KEYSTORE_B64 / KASHIKARI_KEYSTORE_PASSWORD）。
+            // 無ければデバッグ用の鍵で署名する
+            def ks = System.getenv('STUDY_KEYSTORE')
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('STUDY_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('STUDY_KEY_ALIAS') ?: 'kashikari'
+                keyPassword System.getenv('STUDY_KEY_PASSWORD') ?: System.getenv('STUDY_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig System.getenv('STUDY_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}

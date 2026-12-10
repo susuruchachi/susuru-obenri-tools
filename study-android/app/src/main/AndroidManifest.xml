@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- すする学習の Android アプリ：ウェブ版（すするanki のサイトの study/）を WebView で表示する -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- リスニングの音声を、画面を消しても・ほかのアプリにしても流しつづける（StudyAudioService。通知が出る） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- アプリの自動更新（SelfUpdater）：新しい APK を上から入れる・電源を入れ直しても裏で新しい版を見る -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- すするanki のアプリ（週間プランの続き）・すするアプリ（ランチャー）が入っているかを見る -->
+    <queries>
+        <package android:name="io.github.susuruchachi.susuruanki" />
+        <package android:name="io.github.susuruchachi.susurulauncher" />
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
+        android:label="@string/appName"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- ブラウザで Google にログインしたあと「アプリに戻る」で戻ってくる（study/app-login.html → susurustudy://auth）
+                 すするanki のアプリから「すする学習に戻る」（susurustudy://open） -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="susurustudy" />
+            </intent-filter>
+        </activity>
+
+        <service android:name=".StudyAudioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <!-- アプリの自動更新：入れた結果・閉じて1分後に起こす（SelfUpdateReceiver）、裏で新しい版を見る（UpdateJob） -->
+        <receiver android:name=".SelfUpdateReceiver" android:exported="false" />
+        <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
+    </application>
+</manifest>
