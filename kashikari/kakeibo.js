@@ -472,6 +472,21 @@ const Kakeibo = (ctx) => {
     </section>`;
   }
 
+  // 数えたときを、その日のはじめ（その日のほかの記録より前）にする。数えた記録（残高を合わせた）があれば、それも動かす。
+  //   はじめて数えたとき（はじめの残高を逆算した）で、合わせた記録がなければ、はじめの残高も逆算し直す
+  function moveCountEarly(acctId) {
+    const s = settings(), a = acctOf(acctId), c = a.cash;
+    if (!c) return;
+    const at = atOf(c.date, '00:00');
+    const t = txs().filter((x) => x.kind === 'adjust' && x.account === a.id && hasCounts(x.coins) && x.date === c.date).sort((x, y) => ordAt(y) - ordAt(x))[0];
+    let next = { ...a, cash: { ...c, at } };
+    if (t) { const body = { ...t, at, time: '00:00' }; delete body.id; run(KStore.saveTx(t.id, body)); }
+    else if (!txs().some((x) => x.kind === 'adjust' && x.account === a.id && x.date <= c.date)) {
+      const r = backCalc(a, { date: c.date, at: at - 1 }, countSum(c.counts));
+      next = { ...next, initial: r.initial };
+    }
+    saveSettings({ ...s, accounts: s.accounts.map((x) => (x.id === a.id ? next : x)) }, `✓ ${md(c.date)}に数えたのを、その日のはじめにしました`);
+  }
   // 同じ日の中で、となりの記録と順番を入れ替える（later：あとにする）。通帳の口座の並びでとなりをさがす
   function moveInDay(id, later) {
     const a = acctOf(KB.acct), s = settings();
@@ -671,8 +686,9 @@ const Kakeibo = (ctx) => {
       <small class="hint">${a.cash.date ? esc(md(a.cash.date)) + 'に' : ''}数えた枚数${now.used.length ? `に、そのあとの支払い・おつりなど ${now.used.length}件を足し引き` : ''}</small>
       ${neg.length ? `<small class="hint" style="color:var(--danger-text)">⚠️ ${neg.map((d) => `${denomName(d)}が ${-cur[d]}枚 たりない`).join('・')}計算になります。${(() => {
         const pre = all().filter((t) => t.date === a.cash.date && !afterCount(t, a.cash) && ((hasCounts(t.cashIn) && cashInAcct(t) === a.id) || (hasCounts(t.cashOut) && t.account === a.id)));
-        return pre.length ? `数えた記録（${esc(fmtAt(a.cash.at || 0))}）より前に並んでいて、数えた枚数に入っているあつかいの記録：${pre.map((t) => esc(t.title || catOf(t.kind, t.cat).name || '')).join('・')}。数える前のことでなければ、通帳の「↕ 同じ日の順番を直す」で、数えた記録よりあとにしてください。` : '記録をたしかめるか、数え直してください。';
-      })()}</small>` : ''}
+        return pre.length ? `${esc(md(a.cash.date))}に数えたのが、この日の ${pre.map((t) => `「${esc(t.title || catOf(t.kind, t.cat).name || '')}」`).join('・')} よりあとになっているので、その分は数えた枚数に入っているあつかいです（数えたのを ${esc(fmtAt(a.cash.at || 0))} に入れたため）。数えたのがその前なら、下のボタンで直せます。` : '記録をたしかめるか、数え直してください。';
+      })()}</small>
+      ${all().some((t) => t.date === a.cash.date && !afterCount(t, a.cash) && ((hasCounts(t.cashIn) && cashInAcct(t) === a.id) || (hasCounts(t.cashOut) && t.account === a.id))) ? `<div class="row"><button class="btn small" data-act="kb-cash-early" data-id="${esc(a.id)}">🕘 数えたのは ${esc(md(a.cash.date))} のはじめ（その日の記録より前）</button></div>` : ''}` : ''}
       <div class="row end"><button class="btn small" data-act="kb-cash-fix" data-id="${esc(a.id)}">✏️ 数えた中身を直す</button><button class="btn small" data-act="kb-adjust" data-id="${esc(a.id)}">🪙 数え直す</button></div></div>`;
   }
   // 支出・収入・振替のシート：どのお札・小銭を出した（入れた）か
@@ -939,6 +955,7 @@ const Kakeibo = (ctx) => {
           <div class="two"><div class="field"><label for="kb-actual">ほんとうの残高${X.count ? '（数えた合計）' : ''}</label><div class="yen"><span>¥</span><input id="kb-actual" inputmode="numeric" data-bind="sheet.actual" value="${esc(X.actual)}" ${X.count ? 'readonly' : ''}></div></div>
           <div class="field"><label for="kb-adate">日付</label><input id="kb-adate" type="date" data-bind="sheet.date" value="${esc(X.date)}"></div></div>
           ${timeField(X, '数えた・確かめたのは何時ごろ？（なくてもOK。なければ、いま入れた順）')}
+          ${X.date !== today() && !X.time ? `<div class="row"><span class="hint">前の日に数えたとき：</span><button type="button" class="btn small" data-act="kb-time-set" data-v="00:00">その日の記録より前</button><button type="button" class="btn small" data-act="kb-time-set" data-v="23:59">その日の記録よりあと</button></div>` : ''}
           ${X.count && !cashAcct(a.id) ? `<fieldset><legend>はじめて数えるとき</legend><div class="seg"><button type="button" data-act="kb-back" data-v="1" aria-pressed="${X.back !== false}">はじめの残高を逆算して入れる</button><button type="button" data-act="kb-back" data-v="0" aria-pressed="${X.back === false}">差を「残高を合わせた」で入れる</button></div>
             <p class="hint" id="kb-backnote">${backNote(X)}</p></fieldset>` : ''}
           ${X.count ? '<p class="hint">数えた枚数は、この口座に覚えておきます（通帳に「中身」として出ます）。</p>' : ''}
@@ -1278,6 +1295,8 @@ const Kakeibo = (ctx) => {
       case 'kb-cash-fix': openCashFix(d.id); return 'done';
       case 'kb-coin': if (X && X.counts) { const n = Math.max(0, (parseInt(String(X.counts[d.k] || '').replace(/\D/g, ''), 10) || 0) + +d.v); X.counts[d.k] = n ? String(n) : ''; ctx.drawSheet(); } return 'done';
       case 'kb-coin-prev': { const a = acctOf(X && X.account); if (X && a.cash && a.cash.counts) { X.counts = strCounts(posCounts(cashNow(a).counts)); ctx.drawSheet(); } return 'done'; }
+      case 'kb-cash-early': moveCountEarly(d.id); return 'done';
+      case 'kb-time-set': if (X) { X.time = d.v; ctx.drawSheet(); } return 'done';
       case 'kb-time-clear': if (X) { X.time = ''; ctx.drawSheet(); } return 'done';
       case 'kb-reorder': KB.reorder = !KB.reorder; return 'render';
       case 'kb-mv-up': case 'kb-mv-down': moveInDay(d.id, a === 'kb-mv-up'); return 'done';
