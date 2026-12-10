@@ -92,7 +92,9 @@ const Kakeibo = (ctx) => {
         let kind = o.kind;
         if (o.canAs && (k.as || o.defAs) === 'off') return;
         if (o.canAs) kind = (k.as || o.defAs) === 'expense' ? 'expense' : 'lendin';
-        out.push({ ...o, id: 'v:' + key, key, virt: true, kind, account: k.account || L.account, cat: kind === 'expense' ? (k.cat || o.cat || L.cat) : '', memo: '', createdAt: 0 });
+        // お札・小銭：家計簿の 🤝 の記録を開いて入れたもの（links[key].cashOut・cashIn）
+        const cash = kind === 'lendout' || kind === 'lendin' ? { cashOut: k.cashOut || null, cashIn: k.cashIn || null } : {};
+        out.push({ ...o, ...cash, id: 'v:' + key, key, virt: true, kind, account: o.noAcct ? '' : k.account || (o.parent && (L.links[o.parent] || {}).account) || L.account, cat: kind === 'expense' ? (k.cat || o.cat || L.cat) : '', memo: '', createdAt: k.at || 0 });
       };
       S.books.forEach((b) => (S.loans[b.id] || []).forEach((l) => {
         const nm = (id) => b.names[id] || 'だれか', base = `b:${b.id}:${l.id}`, ttl = l.title || '（内容なし）';
@@ -118,7 +120,15 @@ const Kakeibo = (ctx) => {
         const who = e.who || '（名前なし）', ttl = e.title || '自分だけの貸し借り', lent = e.dir === 'lent';
         if (lent) add(`p:${e.id}`, { kind: 'lendout', date: e.date, amount: e.amount, title: `${who} に貸した`, sub: ttl });
         else add(`p:${e.id}`, { kind: 'lendin', canAs: true, defAs: 'cash', date: e.date, amount: e.amount, title: `${who} から借りた`, sub: ttl });
-        e.repayments.forEach((rp) => add(`p:${e.id}:r:${rp.id}`, { kind: lent ? 'lendin' : 'lendout', date: rp.date, amount: rp.amount, title: lent ? `${who} から返ってきた` : `${who} に返した`, sub: ttl }));
+        e.repayments.forEach((rp) => {
+          // 預かり（出してもらう・あずけた）の「使った」：借りた側は、預かったお金から払った（収入・支出には数えない）。貸した側は、あずけた先で使った分（自分の支出）
+          if (rp.used) {
+            if (lent) add(`p:${e.id}:r:${rp.id}`, { kind: 'expense', date: rp.date, amount: rp.amount, title: `${who} が使った${rp.note ? `（${rp.note}）` : ''}`, sub: ttl, cat: L.cat, noAcct: true });
+            else add(`p:${e.id}:r:${rp.id}`, { kind: 'lendout', date: rp.date, amount: rp.amount, title: `${rp.note || ttl}に使った（${who} のお金）`, sub: ttl, parent: `p:${e.id}` });
+            return;
+          }
+          add(`p:${e.id}:r:${rp.id}`, { kind: lent ? 'lendin' : 'lendout', date: rp.date, amount: rp.amount, title: lent ? `${who} から返ってきた` : `${who} に返した`, sub: ttl, parent: `p:${e.id}` });
+        });
       });
     }
     vCache = { key: ck, list: out };
@@ -179,11 +189,10 @@ const Kakeibo = (ctx) => {
     return [{ op: 'set', col: 'tx', id: t.id, body }];
   }
 
-  // お札・小銭を数えている口座（財布など）。貸し借りは、ここの残高・中身合わせには入れない
+  // お札・小銭を数えている口座（財布など）
   const cashAcct = (id) => { const a = settings().accounts.find((x) => x.id === id); return !!(a && a.cash && hasCounts(a.cash.counts)); };
   // 口座に効く額（出ていく：マイナス、入る：プラス）
   function effect(t, acct) {
-    if ((t.kind === 'lendout' || t.kind === 'lendin') && cashAcct(acct)) return 0;
     let v = 0;
     if (t.kind === 'expense' && t.account === acct) v -= t.amount;
     if (t.kind === 'income' && t.account === acct) v += t.amount;
@@ -194,8 +203,7 @@ const Kakeibo = (ctx) => {
     return v;
   }
   const balance = (a) => (a.initial || 0) + all().reduce((s, t) => s + effect(t, a.id), 0);
-  // 貸し借りを入れない残高（お札・小銭を数えて合わせるとき）
-  const balanceNL = (a) => (a.initial || 0) + all().reduce((s, t) => s + (t.kind === 'lendout' || t.kind === 'lendin' ? 0 : effect(t, a.id)), 0);
+
   function monthSum(m) {
     let inc = 0, exp = 0, lout = 0, lin = 0; const byCat = {};
     all().forEach((t) => {
@@ -365,11 +373,11 @@ const Kakeibo = (ctx) => {
     let icon, name, amt, cls, sub;
     if (t.kind === 'transfer') { icon = '🔁'; name = t.title || '振替'; amt = yen(t.amount); cls = ''; sub = `${acctOf(t.account).name} → ${acctOf(t.toAccount).name}`; if (t.wish) { const ww = settings().wishes.find((x) => x.id === t.wish); if (ww) sub += `・🎁 ${ww.name}${t.wdir === 'out' ? 'の貯金から' : 'のため'}`; } if (hasCounts(t.cashOut) || hasCounts(t.cashIn)) sub += `・🪙 ${countsLine(hasCounts(t.cashOut) ? t.cashOut : t.cashIn)}`; }
     else if (t.kind === 'adjust') { icon = '⚖️'; name = t.title || '残高を合わせた'; amt = (t.dir === 'minus' ? '−' : '+') + yen(t.amount); cls = ''; sub = acctOf(t.account).name; }
-    else if (t.kind === 'lendout' || t.kind === 'lendin') { icon = '🤝'; name = t.title; amt = (t.kind === 'lendin' ? '+' : '−') + yen(t.amount); cls = 'lend'; sub = `${t.sub}・${acctOf(t.account).name}${cashAcct(t.account) ? '（お札・小銭を数えている口座なので、残高には入れない）' : ''}`; }
+    else if (t.kind === 'lendout' || t.kind === 'lendin') { icon = '🤝'; name = t.title; amt = (t.kind === 'lendin' ? '+' : '−') + yen(t.amount); cls = 'lend'; sub = `${t.sub}・${acctOf(t.account).name}`; if (hasCounts(t.cashOut) || hasCounts(t.cashIn)) sub += `・🪙 ${[hasCounts(t.cashOut) ? countsLine(t.cashOut) + ' 出して' : '', hasCounts(t.cashIn) ? (hasCounts(t.cashOut) ? 'おつり ' : '') + countsLine(t.cashIn) : ''].filter(Boolean).join('、')}`; }
     else {
       const c = catOf(t.kind, t.cat); icon = c.icon; name = t.title || c.name;
       amt = (t.kind === 'income' ? '+' : '−') + yen(t.amount); cls = t.kind === 'income' ? 'in' : 'out';
-      sub = `${t.title ? c.name + '・' : ''}${acctOf(t.account).name}${t.virt ? '・' + t.sub : ''}`;
+      sub = `${t.title ? c.name + '・' : ''}${t.account ? acctOf(t.account).name : 'あずけたお金から'}${t.virt ? '・' + t.sub : ''}`;
       if (t.kind === 'income') { const mv = txs().filter((x) => x.from === t.id); if (mv.length) sub += '・' + mv.map((x) => `→ ${acctOf(x.toAccount).name} ${yen(x.amount)}`).join('、'); }
       if (t.event) { const ev = settings().events.find((e) => e.id === t.event); if (ev) sub += `・🎟 ${ev.name}`; }
       if (hasCounts(t.cashOut) || hasCounts(t.cashIn)) sub += t.kind === 'income' ? `・🪙 ${countsLine(t.cashIn)}` : `・🪙 ${countsLine(t.cashOut) || ''}${hasCounts(t.cashOut) ? ' 出して' : ''}${hasCounts(t.cashIn) ? `${hasCounts(t.cashOut) ? '、' : ''}おつり ${countsLine(t.cashIn)}` : ''}`;
@@ -545,6 +553,7 @@ const Kakeibo = (ctx) => {
       cat: t ? t.cat : (k === 'income' ? s.incomeCats[0].id : (KB.cat || s.expenseCats[0].id)),
       account: t ? t.account : (KB.acct || l.account || s.accounts[0].id), toAccount: t ? t.toAccount : (l.toAccount || (s.accounts[1] || s.accounts[0]).id),
       title: t ? t.title : '', memo: t ? t.memo : '', rec: t ? t.rec : '', shift: t ? t.shift : '', moves: [], event: t ? t.event : (KB.evFor || ''), from: t ? t.from : '', base: t ? t.base : 0, shifted: t ? t.shifted : 0, createdAt: t ? t.createdAt : 0, cashOut: strCounts(t && t.cashOut), cashIn: strCounts(t && t.cashIn), cashOpen: !!(t && (hasCounts(t.cashOut) || hasCounts(t.cashIn))), wish: '', forWish: t ? t.wish || '' : '', wdir: t ? t.wdir || '' : '', del: false,
+      withEntry: t ? t.withEntry || null : null, wOn: false, wWho: '', wTitle: '', wAmount: '', wKind: 'advance',
     });
   }
   // ---- お札・小銭を数える（残高を合わせるとき）----
@@ -568,7 +577,7 @@ const Kakeibo = (ctx) => {
     if (!c || !c.counts) return null;
     const out = {}, used = [];
     DENOMS.forEach((d) => { out[d] = +c.counts[d] || 0; });
-    txs().forEach((t) => {
+    all().forEach((t) => {
       if (t.id === exceptId || !(hasCounts(t.cashOut) || hasCounts(t.cashIn)) || !afterCount(t, c)) return;
       let hit = false;
       if (hasCounts(t.cashOut) && t.account === a.id) { DENOMS.forEach((d) => { out[d] -= +t.cashOut[d] || 0; }); hit = true; }
@@ -591,12 +600,30 @@ const Kakeibo = (ctx) => {
       <div class="row end"><button class="btn small" data-act="kb-cash-fix" data-id="${esc(a.id)}">✏️ 数えた中身を直す</button><button class="btn small" data-act="kb-adjust" data-id="${esc(a.id)}">🪙 数え直す</button></div></div>`;
   }
   // 支出・収入・振替のシート：どのお札・小銭を出した（入れた）か
+  // 収入といっしょに受け取った、借りた・出してもらうお金（例：1万円札で、お小遣い 6000 ＋ 病院代 4000）
+  const withAmt = (X) => (X.kind === 'income' ? (X.wOn ? calc(X.wAmount) : X.withEntry ? X.withEntry.amount : 0) : 0);
+  function withField(X) {
+    if (X.withEntry) {
+      const e = (ctx.S().personal || []).find((x) => x.id === X.withEntry.entry);
+      return `<p class="hint">🤝 いっしょに受け取った：${e ? `${esc(e.who)} から ${esc(e.title || '')} ` : ''}<span class="num">${yen(X.withEntry.amount)}</span>（自分の帳簿の記録で直せます）。お札・小銭は、この分もふくめて入れます。</p>`;
+    }
+    if (X.id) return '';
+    if (!X.wOn) return '<div class="row"><button type="button" class="btn small" data-act="kb-with" data-v="1">🤝 借りた・出してもらうお金も、いっしょに受け取った</button></div>';
+    const seg = (v, t) => `<button type="button" data-act="kb-wkind" data-v="${v}" aria-pressed="${X.wKind === v}">${t}</button>`;
+    return `<fieldset><legend>🤝 いっしょに受け取ったお金 <button type="button" class="btn link" data-act="kb-with" data-v="0">やめる</button></legend>
+      <p class="hint">例：1万円札で、お小遣い 6,000円 と 病院代 4,000円 をもらった → 上の金額は 6000、ここに 4000。お札・小銭は 1万円×1 を入れます。</p>
+      <div class="seg">${seg('advance', '出してもらう（使ったあまりを返す）')}${seg('loan', '借りた（ぜんぶ返す）')}</div>
+      <div class="two"><div class="field"><label for="kw-amt">その金額</label><div class="yen"><span>¥</span><input id="kw-amt" inputmode="numeric" data-bind="sheet.wAmount" value="${esc(X.wAmount)}" placeholder="4000"></div></div>
+        <div class="field"><label for="kw-who">だれから？</label><input id="kw-who" maxlength="30" data-bind="sheet.wWho" value="${esc(X.wWho)}" placeholder="例：お母さん"></div></div>
+      <div class="field"><label for="kw-title">なにの分？</label><input id="kw-title" maxlength="60" data-bind="sheet.wTitle" value="${esc(X.wTitle)}" placeholder="例：病院代"></div>
+      <p class="hint">自分の帳簿に「借りた」記録として入ります。${X.wKind === 'advance' ? 'そこで「使った」と「あまりを返した」を記録できます。' : ''}</p></fieldset>`;
+  }
   function cashSides(X) {
     const a = acctOf(X.account), to = acctOf(X.toAccount), has = (x) => !!(x && x.cash && hasCounts(x.cash.counts));
-    const s = [];
-    if (X.kind === 'expense') { if (has(a) || hasCounts(X.cashOut) || hasCounts(X.cashIn)) s.push(['out', `${a.name}から出した`], ['in', 'おつり']); }
-    else if (X.kind === 'income') { if (has(a) || hasCounts(X.cashIn)) s.push(['in', `${a.name}に入れた`]); }
-    else if (X.kind === 'transfer') {
+    const s = [], kind = X.ckind || X.kind;
+    if (kind === 'expense') { if (has(a) || hasCounts(X.cashOut) || hasCounts(X.cashIn)) s.push(['out', `${a.name}から出した`], ['in', 'おつり']); }
+    else if (kind === 'income') { if (has(a) || hasCounts(X.cashIn)) s.push(['in', `${a.name}に入れた`]); }
+    else if (kind === 'transfer') {
       if (has(a) || hasCounts(X.cashOut)) s.push(['out', `${a.name}から出した`]);
       if (to.id !== a.id && (has(to) || hasCounts(X.cashIn))) s.push(['in', `${to.name}に入れた`]);
     }
@@ -605,21 +632,21 @@ const Kakeibo = (ctx) => {
   const CHANGE_DENOMS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
   function makeChange(v) { const o = {}; CHANGE_DENOMS.forEach((d) => { const n = Math.floor(v / d); if (n) { o[d] = String(n); v -= n * d; } }); return o; }
   function cashStatus(X) {
-    const out = countSum(cleanCounts(X.cashOut)), inn = countSum(cleanCounts(X.cashIn)), amt = calc(X.amount);
-    if (X.kind === 'expense') {
+    const kind = X.ckind || X.kind, out = countSum(cleanCounts(X.cashOut)), inn = countSum(cleanCounts(X.cashIn)), amt = calc(X.amount) + withAmt(X);
+    if (kind === 'expense') {
       if (!out && !inn) return '';
       const net = out - inn;
       return `出した ${yen(out)}${inn ? `・おつり ${yen(inn)}` : ''} → ${yen(net)}　${net === amt ? '<span style="color:var(--signal)">✓ 金額と合っています</span>' : `<span style="color:var(--danger-text)">⚠️ 金額 ${yen(amt)} と ${yen(Math.abs(net - amt))} ちがいます</span>`}`;
     }
-    const v = X.kind === 'income' ? inn : (out || inn);
+    const v = kind === 'income' ? inn : (out || inn);
     if (!v) return '';
     return `${yen(v)}　${v === amt ? '<span style="color:var(--signal)">✓ 金額と合っています</span>' : `<span style="color:var(--danger-text)">⚠️ 金額 ${yen(amt)} と ${yen(Math.abs(v - amt))} ちがいます</span>`}`;
   }
   function cashUseBody(X) {
     const sides = cashSides(X);
     if (!sides.length) return '';
-    if (!X.cashOpen) return `<div class="row"><button type="button" class="btn small" data-act="kb-cu-open">🪙 どのお札・小銭を${X.kind === 'income' ? '受け取ったか' : X.kind === 'expense' ? '出したか（おつりも）' : '動かしたか'}も記録する</button></div>`;
-    const now = cashNow(acctOf(X.account), X.id), have = now ? now.counts : null;
+    if (!X.cashOpen) return `<div class="row"><button type="button" class="btn small" data-act="kb-cu-open">🪙 どのお札・小銭を${(X.ckind || X.kind) === 'income' ? '受け取ったか' : (X.ckind || X.kind) === 'expense' ? '出したか（おつりも）' : '動かしたか'}も記録する</button></div>`;
+    const now = cashNow(acctOf(X.account), X.key ? 'v:' + X.key : X.id), have = now ? now.counts : null;
     const grid = (side) => {
       const c = side === 'out' ? X.cashOut : X.cashIn;
       return `<div class="cu-grid">${DENOMS.map((d) => { const n = +c[d] || 0, short = side === 'out' && have && n > Math.max(0, have[d]);
@@ -631,7 +658,7 @@ const Kakeibo = (ctx) => {
     return `<fieldset class="cashuse"><legend>🪙 お札・小銭（なくてもOK）<button type="button" class="btn link" data-act="kb-cu-close">しまう</button></legend>
       <p class="hint">押すと1枚ずつふえます。${have ? `いまの中身：${esc(countsLine(posCounts(have))) || 'なし'}` : ''}</p>
       ${sides.map(([side, label]) => `<p class="cu-label">${esc(label)}${hasCounts(side === 'out' ? X.cashOut : X.cashIn) ? ` <button type="button" class="btn link" data-act="kb-cu-clear" data-side="${side}">やり直す</button>` : ''}</p>${grid(side)}`).join('')}
-      ${X.kind === 'expense' && outSum > amt && amt > 0 ? `<div class="row"><button type="button" class="btn small" data-act="kb-cu-change">おつり ${yen(outSum - amt)} を入れる</button></div>` : ''}
+      ${(X.ckind || X.kind) === 'expense' && outSum > amt && amt > 0 ? `<div class="row"><button type="button" class="btn small" data-act="kb-cu-change">おつり ${yen(outSum - amt)} を入れる</button></div>` : ''}
       ${shortList.length ? `<p class="hint" style="color:var(--danger-text)">⚠️ ${shortList.map((d) => `${denomName(d)}は いま ${Math.max(0, have[d])}枚`).join('・')}（数えたあとの記録から）</p>` : ''}
       <p class="hint" id="kb-cu-status">${cashStatus(X)}</p></fieldset>`;
   }
@@ -650,10 +677,10 @@ const Kakeibo = (ctx) => {
     return bal;
   }
   // はじめの残高を逆算する：ある時点のほんとうの残高（sum）から、それより前の記録をさかのぼって引く
-  //   at：{ date, at（その日の中の順：createdAt）}。exceptId の記録（その時点で合わせた記録）は数えない。貸し借りは入れない（cashAcct のとき effect が 0）
+  //   at：{ date, at（その日の中の順：createdAt）}。exceptId の記録（その時点で合わせた記録）は数えない。貸し借りも入れる
   function backCalc(a, at, sum, exceptId) {
     const before = (x) => x.date < at.date || (x.date === at.date && (x.createdAt || 0) <= (at.at || Date.now()));
-    const list = all().filter((x) => x.id !== exceptId && x.kind !== 'lendout' && x.kind !== 'lendin' && effect(x, a.id) !== 0 && before(x));
+    const list = all().filter((x) => x.id !== exceptId && effect(x, a.id) !== 0 && before(x));
     const moved = list.reduce((v, x) => v + effect(x, a.id), 0);
     const withCash = list.filter((x) => hasCounts(x.cashOut) || hasCounts(x.cashIn)).length;
     return { initial: sum - moved, n: list.length, withCash, amountOnly: list.length - withCash };
@@ -782,7 +809,8 @@ const Kakeibo = (ctx) => {
           : `<fieldset><legend>分類</legend>${chips(X.kind === 'income' ? s.incomeCats : s.expenseCats, 'kb-pick-cat', X.cat)}</fieldset>
              <fieldset><legend>${X.kind === 'income' ? 'どこに入った？' : 'どこから払った？'}</legend>${chips(s.accounts, 'kb-pick-acct', X.account)}</fieldset>
              ${X.kind === 'income' ? (X.id ? (() => { const mv = txs().filter((x) => x.from === X.id); return mv.length ? `<p class="hint">この収入から移した：${mv.map((x) => `${esc(acctOf(x.toAccount).name)} ${yen(x.amount)}`).join('、')}（振替の記録で直せます）</p>` : ''; })() : movesField(X)) : ''}
-             ${X.kind === 'expense' ? eventField(X) : ''}`}
+             ${X.kind === 'expense' ? eventField(X) : ''}
+             ${X.kind === 'income' ? withField(X) : ''}`}
         ${cashUseBody(X)}
         <div class="two">
           <div class="field"><label for="kb-title">内容・お店（なくてもOK）</label><input id="kb-title" maxlength="60" list="kb-titles" data-bind="sheet.title" value="${esc(X.title)}" placeholder="${X.kind === 'income' ? '例：11月分' : X.kind === 'transfer' ? '例：ATMでおろした' : '例：コンビニ'}"><datalist id="kb-titles">${recentTitles.map((t) => `<option value="${esc(t)}">`).join('')}</datalist></div>
@@ -811,14 +839,14 @@ const Kakeibo = (ctx) => {
           ${X.coins && Object.keys(X.coins).length ? `<p class="hint">🪙 そのとき数えた中身：${esc(countsLine(X.coins))}（${yen(countSum(X.coins))}・小銭 ${coinInfo(X.coins).n}枚）</p>` : ''}
           <div class="row"><button type="button" class="btn small" data-act="kb-adj-fix">✏️ ${X.coins && Object.keys(X.coins).length ? '中身・金額を直す' : '金額を直す・お札と小銭を数え直す'}</button></div>
           ${delRow(X, 'この記録を消しますか？')}<div class="row end"><button type="button" class="btn" data-act="sheet-close">とじる</button></div>`
-        : `<p class="hint">${esc(a.icon)} ${esc(a.name)}：この帳簿では <b class="num">${(X.count ? balanceNL(a) : cur) < 0 ? '−' : ''}${yen(Math.abs(X.count ? balanceNL(a) : cur))}</b>${X.count && balanceNL(a) !== balance(a) ? '（貸し借りの分を入れない額）' : ''}。ほんとうの残高を入れると、差の分を「残高を合わせた」として入れます（収入・支出には数えません）。</p>
+        : `<p class="hint">${esc(a.icon)} ${esc(a.name)}：この帳簿では <b class="num">${cur < 0 ? '−' : ''}${yen(Math.abs(cur))}</b>。ほんとうの残高を入れると、差の分を「残高を合わせた」として入れます（収入・支出には数えません）。</p>
           <div><div class="seg"><button type="button" data-act="kb-count" data-v="0" aria-pressed="${!X.count}">金額で入れる</button><button type="button" data-act="kb-count" data-v="1" aria-pressed="${!!X.count}">🪙 お札・小銭を数える</button></div></div>
           ${X.count ? countBody(X, a) : ''}
           <div class="two"><div class="field"><label for="kb-actual">ほんとうの残高${X.count ? '（数えた合計）' : ''}</label><div class="yen"><span>¥</span><input id="kb-actual" inputmode="numeric" data-bind="sheet.actual" value="${esc(X.actual)}" ${X.count ? 'readonly' : ''}></div></div>
           <div class="field"><label for="kb-adate">日付</label><input id="kb-adate" type="date" data-bind="sheet.date" value="${esc(X.date)}"></div></div>
           ${X.count && !cashAcct(a.id) ? `<fieldset><legend>はじめて数えるとき</legend><div class="seg"><button type="button" data-act="kb-back" data-v="1" aria-pressed="${X.back !== false}">はじめの残高を逆算して入れる</button><button type="button" data-act="kb-back" data-v="0" aria-pressed="${X.back === false}">差を「残高を合わせた」で入れる</button></div>
             <p class="hint" id="kb-backnote">${backNote(X)}</p></fieldset>` : ''}
-          ${X.count ? '<p class="hint">数えた枚数は、この口座に覚えておきます（通帳に「中身」として出ます）。お札・小銭を数えている口座には、貸し借りは入れません。</p>' : ''}
+          ${X.count ? '<p class="hint">数えた枚数は、この口座に覚えておきます（通帳に「中身」として出ます）。</p>' : ''}
           ${ctx.foot('合わせる')}`;
     }
     if (k === 'kb-acct') return `<div class="two">
@@ -918,11 +946,25 @@ const Kakeibo = (ctx) => {
       if (X.from && X.kind === 'transfer') body.from = X.from;
       if (X.forWish && X.kind === 'transfer') { body.wish = X.forWish; if (X.wdir) body.wdir = X.wdir; }
       if (X.kind === 'expense' && X.event) body.event = X.event;
+      if (X.kind === 'income' && X.withEntry) body.withEntry = X.withEntry;
+      let withNew = null;
+      if (X.kind === 'income' && !X.id && X.wOn) {
+        const wa = calc(X.wAmount);
+        if (wa <= 0) return ctx.sheetErr('いっしょに受け取ったお金の金額を入れてください');
+        if (!X.wWho.trim()) return ctx.sheetErr('いっしょに受け取ったお金を、だれから受け取ったか入れてください');
+        withNew = { id: 'w' + rid(), body: { dir: 'borrowed', kind: X.wKind === 'loan' ? 'loan' : 'advance', who: X.wWho.trim(), title: X.wTitle.trim(), date: X.date, amount: wa, memo: '', due: '', repayments: [] } };
+        body.withEntry = { entry: withNew.id, amount: wa };
+      }
       // お札・小銭（シートに出ている側だけ）
       { const sides = cashSides(X).map((x) => x[0]), co = cleanCounts(X.cashOut), ci = cleanCounts(X.cashIn);
         if (sides.includes('out') && hasCounts(co)) body.cashOut = co;
         if (sides.includes('in') && hasCounts(ci)) body.cashIn = ci; }
-      const label = X.id ? '✓ 直しました' : `✓ ${X.kind === 'income' ? '収入' : X.kind === 'transfer' ? '振替' : '支出'} ${yen(amount)} を入れました`;
+      const label = X.id ? '✓ 直しました' : `✓ ${X.kind === 'income' ? '収入' : X.kind === 'transfer' ? '振替' : '支出'} ${yen(amount)} を入れました${withNew ? `（${withNew.body.who} からの ${yen(withNew.body.amount)} も）` : ''}`;
+      if (withNew) {
+        // 借りた記録を自分の帳簿に書き、家計簿ではこの収入とおなじ口座に入れる（お札・小銭はこの収入の方に）
+        run(KStore.savePersonal(withNew.id, withNew.body));
+        if (X.account !== s.lend.account) saveSettings({ ...s, lend: { ...s.lend, links: { ...s.lend.links, ['p:' + withNew.id]: { account: X.account } } } });
+      }
       if (!X.id && X.wish) {
         const w = s.wishes.find((x) => x.id === X.wish);
         if (!w) return ctx.sheetErr('そのほしい物はもうありません');
@@ -942,7 +984,7 @@ const Kakeibo = (ctx) => {
         run(KStore.kbBatch([{ op: 'set', col: 'tx', id, body }, ...mv.ops]), mv.ops.length ? `${label}（${mv.ops.length}か所に移した）` : label);
       } else run(KStore.saveTx(X.id, body), label);
       KB.month = X.date.slice(0, 7);
-      if (more) { X.amount = ''; X.title = ''; X.memo = ''; X.err = ''; X.moves = []; X.cashOut = {}; X.cashIn = {}; ctx.drawSheet(); setTimeout(() => { const i = document.getElementById('kb-amount'); if (i) i.focus(); }, 30); }
+      if (more) { X.amount = ''; X.title = ''; X.memo = ''; X.err = ''; X.moves = []; X.cashOut = {}; X.cashIn = {}; X.wOn = false; X.wAmount = ''; X.wWho = ''; X.wTitle = ''; ctx.drawSheet(); setTimeout(() => { const i = document.getElementById('kb-amount'); if (i) i.focus(); }, 30); }
       else ctx.closeSheet();
       return;
     }
@@ -952,7 +994,7 @@ const Kakeibo = (ctx) => {
       const counts = X.count ? cleanCounts(X.counts) : {}, counted = Object.keys(counts).length > 0;
       if (X.count && !counted) return ctx.sheetErr('お札・小銭の枚数を入れてください（ないときは「金額で入れる」で 0）');
       if (String(X.actual).trim() === '') return ctx.sheetErr('ほんとうの残高を入れてください');
-      const a = acctOf(X.account), diff = calc(X.actual) - (counted ? balanceNL(a) : balance(a));
+      const a = acctOf(X.account), diff = calc(X.actual) - balance(a);
       // はじめて数えた：はじめの残高を逆算して入れる（「残高を合わせた」はつくらない）
       if (counted && !cashAcct(a.id) && X.back !== false) {
         const r = backCalc(a, { date: X.date, at: Date.now() }, countSum(counts));
@@ -1128,6 +1170,8 @@ const Kakeibo = (ctx) => {
       case 'kb-cash-fix': openCashFix(d.id); return 'done';
       case 'kb-coin': if (X && X.counts) { const n = Math.max(0, (parseInt(String(X.counts[d.k] || '').replace(/\D/g, ''), 10) || 0) + +d.v); X.counts[d.k] = n ? String(n) : ''; ctx.drawSheet(); } return 'done';
       case 'kb-coin-prev': { const a = acctOf(X && X.account); if (X && a.cash && a.cash.counts) { X.counts = strCounts(posCounts(cashNow(a).counts)); ctx.drawSheet(); } return 'done'; }
+      case 'kb-with': if (X) { X.wOn = d.v === '1'; ctx.drawSheet(); } return 'done';
+      case 'kb-wkind': if (X) { X.wKind = d.v; ctx.drawSheet(); } return 'done';
       case 'kb-cu-open': if (X) { X.cashOpen = true; X.cashOut = X.cashOut || {}; X.cashIn = X.cashIn || {}; ctx.drawSheet(); } return 'done';
       case 'kb-cu-close': if (X) { X.cashOpen = false; X.cashOut = {}; X.cashIn = {}; ctx.drawSheet(); } return 'done';
       case 'kb-cu': if (X) { const c = d.side === 'out' ? X.cashOut : X.cashIn; const n = Math.max(0, (+c[d.k] || 0) + +d.v); if (n) c[d.k] = String(n); else delete c[d.k]; ctx.drawSheet(); } return 'done';
@@ -1291,7 +1335,9 @@ const Kakeibo = (ctx) => {
     // 入れないにしたものも直せるように、一度 off を外した形でさがす
     const v = vtx().find((x) => x.key === key) || vtxRaw(key);
     if (!v) return;
-    ctx.openSheet('kb-vlink', { key, account: k.account || L.account, off: !!k.off, as: k.as || v.defAs || '', cat: k.cat || v.cat || L.cat, canAs: !!v.canAs, defAs: v.defAs || '', title: v.title, sub: v.sub, date: v.date, amount: v.amount, kind: v.kind });
+    ctx.openSheet('kb-vlink', { key, account: v.account || k.account || L.account, off: !!k.off, as: k.as || v.defAs || '', cat: k.cat || v.cat || L.cat, canAs: !!v.canAs, defAs: v.defAs || '', title: v.title, sub: v.sub, date: v.date, amount: v.amount, kind: v.kind,
+      noAcct: !!v.noAcct, at: k.at || 0, ckind: v.kind === 'lendout' ? 'expense' : v.kind === 'lendin' ? 'income' : '',
+      cashOut: strCounts(k.cashOut), cashIn: strCounts(k.cashIn), cashOpen: hasCounts(k.cashOut) || hasCounts(k.cashIn) });
   }
   // 入れないにしたものの中身（設定の一覧から開くとき）
   function vtxRaw(key) {
@@ -1322,7 +1368,8 @@ const Kakeibo = (ctx) => {
       ${X.canAs ? `<fieldset><legend>このお金は？</legend><div><div class="seg">${seg('cash', '現金で借りた')}${seg('expense', '立て替えてもらった')}${seg('off', '入れない')}</div></div>
         <p class="hint">「立て替えてもらった」は、自分の分の買い物（支出）として入れます。肩代わりしてもらった分は、お金が動いていないので「入れない」がはじめです。</p></fieldset>` : ''}
       ${asExp ? `<fieldset><legend>分類</legend><div class="filters">${s.expenseCats.map((c) => `<button type="button" class="pillbtn" data-act="kb-vcat" data-v="${esc(c.id)}" aria-pressed="${X.cat === c.id}">${esc(c.icon)} ${esc(c.name)}</button>`).join('')}</div></fieldset>` : ''}
-      ${X.as !== 'off' ? `<fieldset><legend>${X.kind === 'lendin' && !asExp ? 'どこに入った？' : 'どこから出た？'}</legend><div class="filters">${s.accounts.map((a) => `<button type="button" class="pillbtn" data-act="kb-vacct" data-v="${esc(a.id)}" aria-pressed="${X.account === a.id}">${esc(a.icon)} ${esc(a.name)}</button>`).join('')}</div></fieldset>` : ''}
+      ${X.as !== 'off' && !X.noAcct ? `<fieldset><legend>${X.kind === 'lendin' && !asExp ? 'どこに入った？' : 'どこから出た？'}</legend><div class="filters">${s.accounts.map((a) => `<button type="button" class="pillbtn" data-act="kb-vacct" data-v="${esc(a.id)}" aria-pressed="${X.account === a.id}">${esc(a.icon)} ${esc(a.name)}</button>`).join('')}</div></fieldset>` : ''}
+      ${X.as !== 'off' && !asExp && X.ckind ? cashUseBody(X) : ''}
       <label class="check"><input type="checkbox" id="kv-off" data-bind="sheet.off" ${X.off ? 'checked' : ''}> この記録は家計簿に入れない</label>
       ${ctx.foot('保存する')}`;
   }
@@ -1332,6 +1379,14 @@ const Kakeibo = (ctx) => {
     if (X.off) link.off = true;
     if (X.canAs && X.as && X.as !== X.defAs) link.as = X.as;
     if (X.cat) link.cat = X.cat;
+    // お札・小銭（シートに出ている側だけ）
+    const asExp = X.canAs ? X.as === 'expense' : X.kind === 'expense';
+    if (X.as !== 'off' && !asExp && X.ckind && X.cashOpen) {
+      const sides = cashSides(X).map((x) => x[0]), co = cleanCounts(X.cashOut), ci = cleanCounts(X.cashIn);
+      if (sides.includes('out') && hasCounts(co)) link.cashOut = co;
+      if (sides.includes('in') && hasCounts(ci)) link.cashIn = ci;
+      if (link.cashOut || link.cashIn) link.at = X.at || Date.now();
+    }
     saveSettings({ ...s, lend: { ...s.lend, links: { ...s.lend.links, [X.key]: link } } }, X.off ? '家計簿に入れないようにしました' : '✓ 保存しました');
     ctx.closeSheet();
   }

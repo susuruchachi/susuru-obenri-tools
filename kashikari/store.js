@@ -39,7 +39,7 @@
   // ---- 読んだデータを整える（ほかの人が書いたものなので、形を確かめる）----
   const num = (v) => (typeof v === 'number' && isFinite(v) && v >= 0 ? Math.round(v) : 0);
   const str = (v, n) => (typeof v === 'string' ? v.slice(0, n || 200) : '');
-  const reps = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === 'object').map((r) => ({ id: str(r.id, 40), date: str(r.date, 10), amount: num(r.amount), claim: str(r.claim, 40), by: str(r.by, 128), handoff: str(r.handoff, 40), moveTo: str(r.moveTo, 128) })) : []);
+  const reps = (a) => (Array.isArray(a) ? a.filter((r) => r && typeof r === 'object').map((r) => ({ id: str(r.id, 40), date: str(r.date, 10), amount: num(r.amount), claim: str(r.claim, 40), by: str(r.by, 128), handoff: str(r.handoff, 40), moveTo: str(r.moveTo, 128), used: r.used === true, note: str(r.note, 60) })) : []);
   const day = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
   function cleanBook(id, v) {
     v = v || {};
@@ -85,6 +85,8 @@
       rec: str(v.rec, 40), base: num(v.base), shifted: num(v.shifted), shift: str(v.shift, 40),
       from: str(v.from, 60), event: str(v.event, 40), // from：どの収入から移したか（振替）。event：どの予定で使ったか
       wish: str(v.wish, 40), wdir: v.wdir === 'out' ? 'out' : '',
+      // いっしょに受け取った貸し借り（自分だけの帳簿の記録）：{ entry: 記録ID, amount }。お札・小銭（cashIn）は、この記録の分もふくむ
+      withEntry: v.withEntry && typeof v.withEntry === 'object' ? { entry: str(v.withEntry.entry, 40), amount: num(v.withEntry.amount) } : null,
       // 残高を合わせたときに数えたお札・小銭の枚数 { '500': 3, ... }
       // 支払い・収入・振替で出した（cashOut）・入った（cashIn：おつり・収入・振替の先）お札と小銭の枚数
       cashOut: coinMap(v.cashOut), cashIn: coinMap(v.cashIn),
@@ -107,6 +109,8 @@
     return {
       id, dir: v.dir === 'borrowed' ? 'borrowed' : 'lent', who: str(v.who, 30), title: str(v.title, 60), date: str(v.date, 10), memo: str(v.memo, 300),
       amount: num(v.amount), repayments: reps(v.repayments), due: day(v.due), createdAt: num(v.createdAt), updatedAt: num(v.updatedAt),
+      // 種類：loan（ふつうの貸し借り：ぜんぶ返す）・advance（預かり：親が出してくれるお金など。使った分は返さず、あまりを返す）
+      kind: v.kind === 'advance' ? 'advance' : 'loan',
     };
   }
 
