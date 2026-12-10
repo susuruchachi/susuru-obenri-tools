@@ -65,6 +65,8 @@ const Kakeibo = (ctx) => {
       wishes: Array.isArray(k.wishes) ? k.wishes : [],
       // ほしい物のお金を置いておく、いつもの口座（貯金箱など）
       wishAcct: typeof k.wishAcct === 'string' ? k.wishAcct : '',
+      // 口座とは別のポイントカード：[{ id, name, icon, rate: 還元率（%）, initial: はじめのポイント }]
+      pointCards: Array.isArray(k.pointCards) ? k.pointCards : [],
     };
   }
   const saveSettings = (next, msg) => run(KStore.saveKb(next), msg);
@@ -219,7 +221,7 @@ const Kakeibo = (ctx) => {
   // 口座に効く額（出ていく：マイナス、入る：プラス）
   function effect(t, acct) {
     let v = 0;
-    if (t.kind === 'expense' && t.account === acct) v -= t.amount;
+    if (t.kind === 'expense' && t.account === acct) v -= t.amount - ptsUse(t);
     if (t.kind === 'income' && t.account === acct) v += t.amount;
     if (t.kind === 'transfer') { if (t.account === acct) v -= t.amount; if (t.toAccount === acct) v += t.amount; }
     if (t.kind === 'adjust' && t.account === acct) { const m = tgtOf(t) != null ? adjMap()[t.id] : undefined; v += m !== undefined ? m : t.dir === 'minus' ? -t.amount : t.amount; }
@@ -228,6 +230,43 @@ const Kakeibo = (ctx) => {
     return v;
   }
   const balance = (a) => (a.initial || 0) + all().reduce((s, t) => s + effect(t, a.id), 0);
+
+  // ---- ポイント ----
+  //   もと：口座（accounts[].rate：還元率%・pinit：はじめのポイント）と、口座とは別のポイントカード（pointCards）。id は a:口座ID・c:カードID
+  //   支出でつく：口座の還元率（tx.pts.a で手で直せる）＋ えらんだカードの還元率（tx.pts.c）。ポイントで払った分（tx.pts.use・src）は口座から出ていかない
+  function ptsUse(t) { return t.kind === 'expense' && t.pts ? Math.min(t.amount, t.pts.use || 0) : 0; }
+  const cardOf = (id) => settings().pointCards.find((c) => c.id === id);
+  const rateCalc = (base, rate) => Math.floor((Math.max(0, base) * (+rate || 0)) / 100);
+  function earnA(t) {
+    if (t.kind !== 'expense') return 0;
+    if (t.pts && t.pts.a != null) return t.pts.a;
+    const a = settings().accounts.find((x) => x.id === t.account);
+    return a ? rateCalc(t.amount - ptsUse(t), a.rate) : 0;
+  }
+  function earnC(t) {
+    if (t.kind !== 'expense' || !t.pts || !t.pts.card) return 0;
+    if (t.pts.c != null) return t.pts.c;
+    const c = cardOf(t.pts.card);
+    return c ? rateCalc(t.amount - ptsUse(t), c.rate) : 0;
+  }
+  function ptsSrcs() {
+    const s = settings();
+    return [...s.accounts.filter((a) => +a.rate > 0 || +a.pinit || txs().some((t) => t.pts && t.pts.src === 'a:' + a.id)).map((a) => ({ id: 'a:' + a.id, name: a.name, icon: a.icon, rate: +a.rate || 0, initial: +a.pinit || 0, acct: a.id })),
+      ...s.pointCards.map((c) => ({ id: 'c:' + c.id, name: c.name, icon: c.icon || '🎫', rate: +c.rate || 0, initial: +c.initial || 0, card: c.id }))];
+  }
+  // そのもとの、つけた・使った（期間をしぼるときは from・to：YYYY-MM-DD）
+  function ptsFlow(src, from, to) {
+    let earn = 0, use = 0;
+    txs().forEach((t) => {
+      if (t.kind !== 'expense' || (from && t.date < from) || (to && t.date > to)) return;
+      if (src === 'a:' + t.account) earn += earnA(t);
+      if (t.pts && src === 'c:' + t.pts.card) earn += earnC(t);
+      if (t.pts && t.pts.src === src) use += ptsUse(t);
+    });
+    return { earn, use };
+  }
+  const ptsNow = (src) => { const x = ptsSrcs().find((y) => y.id === src), f = ptsFlow(src); return (x ? x.initial : 0) + f.earn - f.use; };
+  const ptLine = (t) => { const e = earnA(t) + earnC(t), u = ptsUse(t); return e || u ? `🎯 ${e ? `+${e}pt` : ''}${e && u ? '・' : ''}${u ? `${u}pt で払った` : ''}` : ''; };
 
   function monthSum(m) {
     let inc = 0, exp = 0, lout = 0, lin = 0; const byCat = {};
@@ -241,17 +280,17 @@ const Kakeibo = (ctx) => {
     return { inc, exp, byCat, lout, lin };
   }
 
-  const KB = { wishDone: '', sub: 'month', month: curYM(), year: curYM().slice(0, 4), cat: '', search: '', acct: '', evOpen: '', evAll: false, evFor: '', showOff: false };
+  const KB = { wishDone: '', sub: 'month', month: curYM(), year: curYM().slice(0, 4), sMode: 'year', sMonth: curYM(), sFrom: '', sTo: '', cat: '', search: '', acct: '', evOpen: '', evAll: false, evFor: '', showOff: false };
 
   // ---------- 画面 ----------
   function view(lendView) {
     const S = ctx.S();
     const tab = (v, t) => `<button role="tab" data-act="kb-sub" data-v="${v}" aria-selected="${KB.sub === v}">${t}</button>`;
-    let h = `<section class="sec"><div class="kb-tabs" role="tablist">${tab('month', '📅 家計簿')}${tab('accounts', '👛 口座')}${tab('events', '🎟 予定')}${tab('wish', '🎁 ほしい物')}${tab('lend', '🤝 貸し借り')}${tab('year', '📈 1年')}${tab('settings', '⚙️ 設定')}</div></section>`;
+    let h = `<section class="sec"><div class="kb-tabs" role="tablist">${tab('month', '📅 家計簿')}${tab('accounts', '👛 口座')}${tab('events', '🎟 予定')}${tab('wish', '🎁 ほしい物')}${tab('lend', '🤝 貸し借り')}${tab('stats', '📊 統計')}${tab('settings', '⚙️ 設定')}</div></section>`;
     if (KB.sub === 'lend') return h + lendView();
     if (!S.txReady || !S.kbReady) return h + `<section class="sec"><p class="empty">読み込み中…</p></section>`;
     if (KB.sub === 'accounts') return h + viewAccounts();
-    if (KB.sub === 'year') return h + viewYear();
+    if (KB.sub === 'year' || KB.sub === 'stats') return h + viewStats();
     if (KB.sub === 'events') return h + viewEvents();
     if (KB.sub === 'wish') return h + viewWish();
     if (KB.sub === 'settings') return h + viewSettings();
@@ -405,6 +444,7 @@ const Kakeibo = (ctx) => {
       sub = `${t.title ? c.name + '・' : ''}${t.account ? acctOf(t.account).name : 'あずけたお金から'}${t.virt ? '・' + t.sub : ''}`;
       if (t.kind === 'income') { const mv = txs().filter((x) => x.from === t.id); if (mv.length) sub += '・' + mv.map((x) => `→ ${acctOf(x.toAccount).name} ${yen(x.amount)}`).join('、'); }
       if (t.event) { const ev = settings().events.find((e) => e.id === t.event); if (ev) sub += `・🎟 ${ev.name}`; }
+      if (ptLine(t)) sub += '・' + ptLine(t);
       if (hasCounts(t.cashOut) || hasCounts(t.cashIn)) sub += t.kind === 'income' ? `・🪙 ${countsLine(t.cashIn)}` : `・🪙 ${countsLine(t.cashOut) || ''}${hasCounts(t.cashOut) ? ' 出して' : ''}${hasCounts(t.cashIn) ? `${hasCounts(t.cashOut) ? '、' : ''}おつり ${countsLine(t.cashIn)}` : ''}`;
     }
     return `<li><button data-act="kb-edit" data-id="${esc(t.id)}"><span class="kb-ic">${esc(icon)}</span>
@@ -424,6 +464,12 @@ const Kakeibo = (ctx) => {
   }
 
   // 口座と通帳
+  function ptsBlock() {
+    const srcs = ptsSrcs();
+    return `<div class="kb-pts"><div class="row between"><b>🎯 ポイント</b><button class="btn small" data-act="kb-pcard-edit" data-id="">＋ ポイントカード</button></div>
+      ${srcs.length ? `<ul class="lines">${srcs.map((x) => `<li><div class="who"><button class="btn link" data-act="${x.card ? 'kb-pcard-edit' : 'kb-acct-edit'}" data-id="${esc(x.card || x.acct)}">${esc(x.icon)} ${esc(x.name)}</button><small>${x.card ? 'ポイントカード' : '口座'}・還元 ${x.rate}%</small></div><div class="amt">${ptsNow(x.id).toLocaleString()}pt</div></li>`).join('')}</ul>`
+        : '<p class="hint">口座の ⚙ で還元率を入れるか、ポイントカードを足すと、支出を入れたときにポイントを数えます。</p>'}</div>`;
+  }
   function viewAccounts() {
     const s = settings(), S = ctx.S();
     if (KB.acct) return viewPassbook(acctOf(KB.acct));
@@ -438,6 +484,7 @@ const Kakeibo = (ctx) => {
       <ul class="kb-accts">${s.accounts.map((a) => { const v = balance(a); return `<li>
         <button class="kb-acct" data-act="kb-passbook" data-id="${esc(a.id)}"><span class="kb-ic">${esc(a.icon)}</span><span class="grow">${esc(a.name)}<small>通帳を見る${(() => { const n = cashNow(a); const k = n ? coinInfo(posCounts(n.counts)).n : 0; return k ? `・🪙 小銭 ${k}枚` : ''; })()}</small></span><span class="num ${v < 0 ? 'out' : ''}">${v < 0 ? '−' : ''}${yen(Math.abs(v))}</span></button>
         <button class="btn small" data-act="kb-acct-edit" data-id="${esc(a.id)}" aria-label="${esc(a.name)} を直す">⚙</button></li>`; }).join('')}</ul>
+      ${ptsBlock()}
       <ul class="lines">
         <li><div class="who">口座の合計</div><div class="amt">${total < 0 ? '−' : ''}${yen(Math.abs(total))}</div></li>
         ${wishReserve() ? `<li><div class="who">うち 🎁 ほしい物に貯めた分<small>使えるお金は ${total - wishReserve() < 0 ? '−' : ''}${yen(Math.abs(total - wishReserve()))}</small></div><div class="amt">${yen(wishReserve())}</div></li>` : ''}
@@ -514,39 +561,81 @@ const Kakeibo = (ctx) => {
   }
 
   // 1年の流れ
-  function viewYear() {
-    const y = KB.year, months = Array.from({ length: 12 }, (_, i) => `${y}-${pad(i + 1)}`);
+  // 統計：月・年・期間（月から月まで）。収入・支出・月ごとの棒・何に使った（割合）・口座ごと・ポイント
+  const CAT_COLORS = ['#e07a5f', '#3d8bd9', '#81b29a', '#f2cc8f', '#b56576', '#6d597a', '#43aa8b', '#f4a261', '#90be6d', '#577590', '#e9c46a', '#c08497', '#8d99ae'];
+  function statMonths() {
+    if (KB.sMode === 'month') return [KB.sMonth];
+    if (KB.sMode === 'range') {
+      let f = /^\d{4}-\d{2}$/.test(KB.sFrom || '') ? KB.sFrom : addMonth(curYM(), -5), t = /^\d{4}-\d{2}$/.test(KB.sTo || '') ? KB.sTo : curYM();
+      if (f > t) [f, t] = [t, f];
+      const out = []; for (let m = f; m <= t && out.length < 120; m = addMonth(m, 1)) out.push(m);
+      return out;
+    }
+    return Array.from({ length: 12 }, (_, i) => `${KB.year}-${pad(i + 1)}`);
+  }
+  function viewStats() {
+    const months = statMonths(), from = `${months[0]}-01`, to = `${months[months.length - 1]}-${pad(daysIn(months[months.length - 1]))}`;
     const sums = months.map(monthSum);
     const inc = sums.reduce((a, x) => a + x.inc, 0), exp = sums.reduce((a, x) => a + x.exp, 0);
     const used = sums.filter((x) => x.inc || x.exp).length || 1;
-    const max = Math.max(1, ...sums.map((x) => Math.max(x.inc, x.exp)));
-    // 棒グラフ（収入・支出）
-    const W = 340, H = 150, top = 10, bot = 22, bw = W / 12, ph = H - top - bot;
-    const bars = sums.map((x, i) => {
-      const hi = Math.round((x.inc / max) * ph), he = Math.round((x.exp / max) * ph), x0 = i * bw + bw * 0.16, w = bw * 0.3;
-      return `<g data-act="kb-goto" data-v="${months[i]}" style="cursor:pointer"><rect x="${i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"/>
-        <rect x="${x0.toFixed(1)}" y="${top + ph - hi}" width="${w.toFixed(1)}" height="${hi}" rx="2" fill="var(--signal)"/>
-        <rect x="${(x0 + w + 1).toFixed(1)}" y="${top + ph - he}" width="${w.toFixed(1)}" height="${he}" rx="2" fill="var(--danger-text)"/>
-        <text x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--parchment-dim)">${i + 1}</text></g>`;
-    }).join('');
-    const byCat = {};
+    const label = KB.sMode === 'month' ? ymLabel(KB.sMonth) : KB.sMode === 'year' ? `${KB.year}年` : `${ymLabel(months[0])}〜${ymLabel(months[months.length - 1])}`;
+    const seg = (v, t) => `<button type="button" data-act="kb-smode" data-v="${v}" aria-pressed="${(KB.sMode || 'year') === v}">${t}</button>`;
+    const nav = KB.sMode === 'month' ? `<div class="kb-nav"><button class="btn small" data-act="kb-smonth" data-v="-1" aria-label="前の月">◀</button><h2 class="display">${ymLabel(KB.sMonth)}</h2><button class="btn small" data-act="kb-smonth" data-v="1" aria-label="次の月">▶</button></div>`
+      : KB.sMode === 'range' ? `<div class="row"><input type="month" class="plain-input" data-bind="kb.sFrom" value="${esc(months[0])}" aria-label="はじめの月"><span>〜</span><input type="month" class="plain-input" data-bind="kb.sTo" value="${esc(months[months.length - 1])}" aria-label="おわりの月"></div>`
+      : `<div class="kb-nav"><button class="btn small" data-act="kb-year" data-v="-1" aria-label="前の年">◀</button><h2 class="display">${KB.year}年</h2><button class="btn small" data-act="kb-year" data-v="1" aria-label="次の年">▶</button></div>`;
+    // 月ごとの棒（2か月より長いとき）
+    let chart = '';
+    if (months.length > 1) {
+      const max = Math.max(1, ...sums.map((x) => Math.max(x.inc, x.exp)));
+      const W = 340, H = 150, top = 10, bot = 22, n = months.length, bw = W / n, ph = H - top - bot;
+      const bars = sums.map((x, i) => {
+        const hi = Math.round((x.inc / max) * ph), he = Math.round((x.exp / max) * ph), x0 = i * bw + bw * 0.16, w = bw * 0.3;
+        const lb = n <= 12 ? String(+months[i].slice(5)) : (+months[i].slice(5) === 1 || i === 0 ? `${months[i].slice(2, 4)}/${+months[i].slice(5)}` : '');
+        return `<g data-act="kb-goto" data-v="${months[i]}" style="cursor:pointer"><rect x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H}" fill="transparent"/>
+          <rect x="${x0.toFixed(1)}" y="${top + ph - hi}" width="${w.toFixed(1)}" height="${hi}" rx="2" fill="var(--signal)"/>
+          <rect x="${(x0 + w + 1).toFixed(1)}" y="${top + ph - he}" width="${w.toFixed(1)}" height="${he}" rx="2" fill="var(--danger-text)"/>
+          <text x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--parchment-dim)">${lb}</text></g>`;
+      }).join('');
+      chart = `<div class="kb-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}の月ごとの収入と支出"><line x1="0" y1="${top + ph}" x2="${W}" y2="${top + ph}" stroke="var(--chart-line)"/>${bars}</svg>
+        <div class="legend"><span><i style="background:var(--signal)"></i>収入</span><span><i style="background:var(--danger-text)"></i>支出</span><span class="hint">月を押すとその月へ</span></div></div>
+        <p class="hint">1か月の平均：支出 ${yen(Math.round(exp / used))}・収入 ${yen(Math.round(inc / used))}（記録のある${used}か月）</p>`;
+    }
+    // 何に使った（割合）
+    const byCat = {}, byInc = {};
     sums.forEach((x) => Object.entries(x.byCat).forEach(([k, v]) => { byCat[k] = (byCat[k] || 0) + v; }));
-    const cats = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    all().forEach((t) => { if (t.kind === 'income' && t.date >= from && t.date <= to) byInc[t.cat] = (byInc[t.cat] || 0) + t.amount; });
+    const ratio = (obj, kind, total, none) => {
+      const list = Object.entries(obj).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+      if (!list.length) return `<p class="empty">${none}</p>`;
+      const col = (i) => CAT_COLORS[i % CAT_COLORS.length];
+      return `<div class="kb-ratio" role="img" aria-label="割合">${list.map(([id, v], i) => `<span style="width:${((v / total) * 100).toFixed(2)}%;background:${col(i)}" title="${esc(catOf(kind, id).name)} ${Math.round((v / total) * 100)}%"></span>`).join('')}</div>
+        <ul class="lines">${list.map(([id, v], i) => { const c = catOf(kind, id), pc = (v / total) * 100; return `<li><div class="who"><span class="kb-dot" style="background:${col(i)}"></span>${esc(c.icon)} ${esc(c.name)}<small>${pc < 1 ? pc.toFixed(1) : Math.round(pc)}%${months.length > 1 ? `・月に ${yen(Math.round(v / used))}` : ''}</small>
+          <span class="kb-pbar"><span style="width:${pc.toFixed(1)}%;background:${col(i)}"></span></span></div><div class="amt">${yen(v)}</div></li>`; }).join('')}</ul>`;
+    };
+    // 口座ごと：出た・入った（残高を合わせた分は別）
+    const accts = settings().accounts.map((a) => {
+      let out = 0, inn = 0, adj = 0;
+      all().forEach((t) => { if (t.date < from || t.date > to) return; const e = effect(t, a.id); if (!e) return; if (t.kind === 'adjust') adj += e; else if (e < 0) out -= e; else inn += e; });
+      return { a, out, inn, adj };
+    }).filter((x) => x.out || x.inn || x.adj);
+    const srcs = ptsSrcs().map((x) => ({ ...x, f: ptsFlow(x.id, from, to) })).filter((x) => x.f.earn || x.f.use);
     return `<section class="sec">
-      <div class="kb-nav"><button class="btn small" data-act="kb-year" data-v="-1" aria-label="前の年">◀</button><h2 class="display">${y}年</h2><button class="btn small" data-act="kb-year" data-v="1" aria-label="次の年">▶</button></div>
+      <div class="seg">${seg('month', '月')}${seg('year', '年')}${seg('range', '期間')}</div>
+      ${nav}
       <div class="kb-sum">
         <div class="bal in"><span class="label">収入</span><span class="num">${yen(inc)}</span></div>
         <div class="bal out"><span class="label">支出</span><span class="num">${yen(exp)}</span></div>
         <div class="bal"><span class="label">収支</span><span class="num" style="color:${inc - exp >= 0 ? 'var(--signal)' : 'var(--danger-text)'}">${inc - exp < 0 ? '−' : ''}${yen(Math.abs(inc - exp))}</span></div>
       </div>
-      <p class="hint">1か月の平均：支出 ${yen(Math.round(exp / used))}・収入 ${yen(Math.round(inc / used))}（記録のある${used}か月）</p>
-      <div class="kb-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${y}年の月ごとの収入と支出">
-        <line x1="0" y1="${top + ph}" x2="${W}" y2="${top + ph}" stroke="var(--chart-line)"/>${bars}</svg>
-        <div class="legend"><span><i style="background:var(--signal)"></i>収入</span><span><i style="background:var(--danger-text)"></i>支出</span><span class="hint">月を押すとその月へ</span></div></div>
+      ${chart}
     </section>
-    <section class="sec"><h3 class="sec-title"><span class="mark">◔</span> ${y}年に何に使った？</h3>
-      ${cats.length ? `<ul class="lines">${cats.map(([id, v]) => { const c = catOf('expense', id); return `<li><div class="who">${esc(c.icon)} ${esc(c.name)}<small>月に ${yen(Math.round(v / used))}・${Math.round((v / exp) * 100)}%</small></div><div class="amt">${yen(v)}</div></li>`; }).join('')}</ul>` : '<p class="empty">この年の支出はまだありません</p>'}
-    </section>`;
+    <section class="sec"><h3 class="sec-title"><span class="mark">◔</span> ${esc(label)}に何に使った？</h3>${ratio(byCat, 'expense', exp, 'この期間の支出はまだありません')}</section>
+    <section class="sec"><h3 class="sec-title"><span class="mark">◕</span> 収入の内わけ</h3>${ratio(byInc, 'income', inc, 'この期間の収入はまだありません')}</section>
+    <section class="sec"><h3 class="sec-title"><span class="mark">👛</span> 口座ごと</h3>
+      ${accts.length ? `<ul class="lines">${accts.map(({ a, out, inn, adj }) => `<li><div class="who"><button class="btn link" data-act="kb-passbook-go" data-id="${esc(a.id)}">${esc(a.icon)} ${esc(a.name)}</button><small>入った ${yen(inn)}・出た ${yen(out)}${adj ? `・残高を合わせた ${adj < 0 ? '−' : '+'}${yen(Math.abs(adj))}` : ''}</small></div><div class="amt ${inn - out + adj < 0 ? 'out' : 'in'}">${inn - out + adj < 0 ? '−' : '+'}${yen(Math.abs(inn - out + adj))}</div></li>`).join('')}</ul>` : '<p class="empty">この期間の出し入れはありません</p>'}
+      <p class="hint">振替・貸し借りもふくむ、その口座のお金の動き（支出・収入の数には、振替・貸し借りは入れていません）。</p>
+    </section>
+    ${srcs.length ? `<section class="sec"><h3 class="sec-title"><span class="mark">🎯</span> ポイント</h3><ul class="lines">${srcs.map((x) => `<li><div class="who">${esc(x.icon)} ${esc(x.name)}<small>ついた ${x.f.earn}pt・使った ${x.f.use}pt</small></div><div class="amt">${x.f.earn - x.f.use < 0 ? '−' : '+'}${Math.abs(x.f.earn - x.f.use)}pt</div></li>`).join('')}</ul></section>` : ''}`;
   }
 
   // 設定
@@ -601,6 +690,7 @@ const Kakeibo = (ctx) => {
     const X = ctx.U().sheet;
     if (k === 'kb-shift') { const r = settings().recurring.find((x) => x.id === X.rec); return r ? `${r.kind === 'income' ? '💴 前借り' : '🕒 後払い'}：${recName(r)}` : '前借り・後払い'; }
     if (k === 'kb-vlink') return '🤝 貸し借りの記録';
+    if (k === 'kb-pcard') return X.id ? '🎫 ポイントカードを直す' : '🎫 ポイントカードを足す';
     if (k === 'kb-event') return X.id ? '🎟 予定を直す' : '🎟 予定を足す';
     if (k === 'kb-lendset') return '🤝 貸し借りを家計簿に入れる';
     if (k === 'kb-wish') return X.id ? '🎁 ほしい物を直す' : '🎁 ほしい物を足す';
@@ -622,6 +712,7 @@ const Kakeibo = (ctx) => {
       account: t ? t.account : (KB.acct || l.account || s.accounts[0].id), toAccount: t ? t.toAccount : (l.toAccount || (s.accounts[1] || s.accounts[0]).id),
       title: t ? t.title : '', memo: t ? t.memo : '', rec: t ? t.rec : '', shift: t ? t.shift : '', moves: [], event: t ? t.event : (KB.evFor || ''), from: t ? t.from : '', base: t ? t.base : 0, shifted: t ? t.shifted : 0, createdAt: t ? t.createdAt : 0, cashOut: strCounts(t && t.cashOut), cashIn: strCounts(t && t.cashIn), cashOpen: !!(t && (hasCounts(t.cashOut) || hasCounts(t.cashIn))), wish: '', forWish: t ? t.wish || '' : '', wdir: t ? t.wdir || '' : '', del: false,
       time: t ? timeOf(t) : '', at: t ? t.at || 0 : 0, origDate: t ? t.date : '',
+      pOpen: !!(t && t.pts), pA: t && t.pts && t.pts.a != null ? String(t.pts.a) : '', pCard: t && t.pts ? t.pts.card || '' : '', pC: t && t.pts && t.pts.c != null ? String(t.pts.c) : '', pUse: t && t.pts && t.pts.use ? String(t.pts.use) : '', pSrc: t && t.pts ? t.pts.src || '' : '',
       withEntry: t ? t.withEntry || null : null, wOn: false, wWho: '', wTitle: '', wAmount: '', wKind: 'advance',
     });
   }
@@ -692,6 +783,31 @@ const Kakeibo = (ctx) => {
       <div class="row end"><button class="btn small" data-act="kb-cash-fix" data-id="${esc(a.id)}">✏️ 数えた中身を直す</button><button class="btn small" data-act="kb-adjust" data-id="${esc(a.id)}">🪙 数え直す</button></div></div>`;
   }
   // 支出・収入・振替のシート：どのお札・小銭を出した（入れた）か
+  // ポイント（支出）：つく分（口座の還元率・ポイントカード）と、ポイントで払った分
+  function ptsAuto(X) {
+    const s = settings(), amt = calc(X.amount), use = X.pOpen ? Math.min(amt, calc(X.pUse)) : 0, a = s.accounts.find((x) => x.id === X.account), c = X.pCard && cardOf(X.pCard);
+    return { use, a: a && +a.rate ? rateCalc(amt - use, a.rate) : null, aRate: a ? +a.rate || 0 : 0, c: c ? rateCalc(amt - use, c.rate) : null, cRate: c ? +c.rate || 0 : 0 };
+  }
+  function ptsNote(X) {
+    const p = ptsAuto(X), a = acctOf(X.account), c = X.pCard && cardOf(X.pCard), ea = X.pA !== '' ? calc(X.pA) : p.a, ec = c ? (X.pC !== '' ? calc(X.pC) : p.c) : null;
+    const parts = [];
+    if (ea != null) parts.push(`${esc(a.name)} +${ea}pt`);
+    if (ec != null) parts.push(`${esc(c.name)} +${ec}pt`);
+    if (p.use) parts.push(`${yen(p.use)} 分をポイントで払って、${esc(a.name)}からは ${yen(calc(X.amount) - p.use)}`);
+    return parts.length ? parts.join('・') : 'ポイントはつきません';
+  }
+  function ptsField(X) {
+    const s = settings(), a = s.accounts.find((x) => x.id === X.account), p = ptsAuto(X), srcs = ptsSrcs();
+    if (!X.pOpen) return `<div class="row"><button type="button" class="btn small" data-act="kb-pts-open">🎯 ポイント（つける・使う）も記録する</button>${a && +a.rate ? `<span class="hint">${esc(a.name)} の還元 ${+a.rate}%：+${p.a}pt</span>` : ''}</div>`;
+    const chip = (act, v, cur, label) => `<button type="button" class="pillbtn" data-act="${act}" data-v="${esc(v)}" aria-pressed="${cur === v}">${label}</button>`;
+    return `<fieldset><legend>🎯 ポイント <button type="button" class="btn link" data-act="kb-pts-close">しまう</button></legend>
+      ${a && +a.rate ? `<div class="field"><label for="kp-a">${esc(a.name)} でつくポイント（還元 ${+a.rate}%。ちがうときだけ入れる）</label><input id="kp-a" inputmode="numeric" class="plain-input" data-bind="sheet.pA" value="${esc(X.pA)}" placeholder="${p.a}"></div>` : ''}
+      <p class="hint">ポイントカード</p><div class="filters">${chip('kb-pts-card', '', X.pCard, 'なし')}${s.pointCards.map((c) => chip('kb-pts-card', c.id, X.pCard, `${esc(c.icon || '🎫')} ${esc(c.name)}`)).join('')}</div>
+      ${X.pCard && cardOf(X.pCard) ? `<div class="field"><label for="kp-c">${esc(cardOf(X.pCard).name)} でつくポイント（還元 ${p.cRate}%。ちがうときだけ入れる）</label><input id="kp-c" inputmode="numeric" class="plain-input" data-bind="sheet.pC" value="${esc(X.pC)}" placeholder="${p.c}"></div>` : ''}
+      ${srcs.length ? `<div class="field"><label for="kp-use">ポイントで払った（何ポイント使った？）</label><input id="kp-use" inputmode="numeric" class="plain-input" data-bind="sheet.pUse" value="${esc(X.pUse)}" placeholder="0"></div>
+        ${calc(X.pUse) ? `<div class="filters">${srcs.map((x) => chip('kb-pts-src', x.id, X.pSrc, `${esc(x.icon)} ${esc(x.name)}（${ptsNow(x.id)}pt）`)).join('')}</div>` : ''}` : ''}
+      <p class="hint" id="kb-ptsnote">${ptsNote(X)}</p></fieldset>`;
+  }
   // 何時ごろ（なくてもOK）：同じ日の中の順番に使う
   const timeField = (X, label) => `<div class="field kb-time"><label for="kb-time">${label || '何時ごろ？（なくてもOK。同じ日の中の順番に使います）'}</label><div class="row"><input id="kb-time" type="time" class="plain-input" data-bind="sheet.time" value="${esc(X.time || '')}">${X.time ? '<button type="button" class="btn link" data-act="kb-time-clear">消す</button>' : ''}</div></div>`;
   // 収入といっしょに受け取った、借りた・出してもらうお金（例：1万円札で、お小遣い 6000 ＋ 病院代 4000）
@@ -734,7 +850,7 @@ const Kakeibo = (ctx) => {
   const CHANGE_DENOMS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
   function makeChange(v) { const o = {}; CHANGE_DENOMS.forEach((d) => { const n = Math.floor(v / d); if (n) { o[d] = String(n); v -= n * d; } }); return o; }
   function cashStatus(X) {
-    const kind = X.ckind || X.kind, out = countSum(cleanCounts(X.cashOut)), inn = countSum(cleanCounts(X.cashIn)), amt = calc(X.amount) + withAmt(X);
+    const kind = X.ckind || X.kind, out = countSum(cleanCounts(X.cashOut)), inn = countSum(cleanCounts(X.cashIn)), amt = calc(X.amount) + withAmt(X) - (X.kind === 'expense' && X.pOpen ? Math.min(calc(X.amount), calc(X.pUse)) : 0);
     if (kind === 'expense') {
       if (!out && !inn) return '';
       const net = out - inn;
@@ -920,6 +1036,7 @@ const Kakeibo = (ctx) => {
              <fieldset><legend>${X.kind === 'income' ? 'どこに入った？' : 'どこから払った？'}</legend>${chips(s.accounts, 'kb-pick-acct', X.account)}</fieldset>
              ${X.kind === 'income' ? (X.id ? (() => { const mv = txs().filter((x) => x.from === X.id); return mv.length ? `<p class="hint">この収入から移した：${mv.map((x) => `${esc(acctOf(x.toAccount).name)} ${yen(x.amount)}`).join('、')}（振替の記録で直せます）</p>` : ''; })() : movesField(X)) : ''}
              ${X.kind === 'expense' ? eventField(X) : ''}
+             ${X.kind === 'expense' ? ptsField(X) : ''}
              ${X.kind === 'income' ? withField(X) : ''}`}
         ${cashUseBody(X)}
         <div class="two">
@@ -965,6 +1082,8 @@ const Kakeibo = (ctx) => {
         <div class="field"><label for="ka-name">口座の名前</label><input id="ka-name" maxlength="20" data-bind="sheet.name" value="${esc(X.name)}" placeholder="例：ゆうちょ・PayPay"></div>
         <div class="field"><label for="ka-icon">しるし（絵文字1つ）</label><input id="ka-icon" maxlength="4" data-bind="sheet.icon" value="${esc(X.icon)}"></div></div>
         <div class="field"><label for="ka-init">はじめの残高（記録をつけはじめたときの残高）</label><div class="yen"><span>¥</span><input id="ka-init" inputmode="numeric" data-bind="sheet.initial" value="${esc(X.initial)}"></div></div>
+        <div class="two"><div class="field"><label for="ka-rate">🎯 ポイント還元（%。PayPay などのとき）</label><input id="ka-rate" inputmode="decimal" class="plain-input" data-bind="sheet.rate" value="${esc(X.rate || '')}" placeholder="なし"></div>
+          ${X.id && (+X.rate > 0 || X.hasPts) ? `<div class="field"><label for="ka-pnow">いまのポイント（合わせるときだけ）</label><input id="ka-pnow" inputmode="numeric" class="plain-input" data-bind="sheet.pnow" value="${esc(X.pnow || '')}" placeholder="${ptsNow('a:' + X.id)}"></div>` : ''}</div>
         ${(() => { const a = X.id && acctOf(X.id), n = a && cashNow(a); if (!n) return ''; const neg = DENOMS.filter((d) => n.counts[d] < 0);
           return `<p class="hint">🪙 いまの中身：${esc(countsLine(posCounts(n.counts))) || 'なし'}（${yen(countSum(n.counts))}）${neg.length ? `<br><span style="color:var(--danger-text)">⚠️ ${neg.map((d) => `${denomName(d)} ${n.counts[d]}枚`).join('・')}</span>` : ''}</p>`; })()}
         ${acctBackBlock(X)}
@@ -978,6 +1097,16 @@ const Kakeibo = (ctx) => {
           <div class="yen"><span>¥</span><input id="kbu-${esc(c.id)}" inputmode="numeric" data-bind="sheet.cat" data-key="${esc(c.id)}" value="${esc(X.cats[c.id] || '')}"></div></div>`).join('')}</div></fieldset>${ctx.foot('保存する')}`;
     if (k === 'kb-shift') return shiftBody();
     if (k === 'kb-vlink') return vlinkBody();
+    if (k === 'kb-pcard') {
+      const now = X.id ? ptsNow('c:' + X.id) : 0;
+      return `<p class="hint">口座とは別のポイントカード（お店のカードなど）。支出を入れるときに「🎫 ポイントカード」でえらぶと、どの口座から払っても、ここの還元率でポイントがつきます（ちがうときはその記録で直せます）。</p>
+        <div class="two"><div class="field"><label for="pc-name">カードの名前</label><input id="pc-name" maxlength="20" data-bind="sheet.name" value="${esc(X.name)}" placeholder="例：〇〇ドラッグのカード"></div>
+          <div class="field"><label for="pc-icon">しるし（絵文字1つ）</label><input id="pc-icon" maxlength="4" data-bind="sheet.icon" value="${esc(X.icon)}"></div></div>
+        <div class="two"><div class="field"><label for="pc-rate">還元率（%）</label><input id="pc-rate" inputmode="decimal" class="plain-input" data-bind="sheet.rate" value="${esc(X.rate)}" placeholder="例：1"></div>
+          <div class="field"><label for="pc-now">いまのポイント（合わせるときだけ）</label><input id="pc-now" inputmode="numeric" class="plain-input" data-bind="sheet.pnow" value="${esc(X.pnow)}" placeholder="${X.id ? now : 0}"></div></div>
+        ${X.id ? (X.del ? `<div class="confirm"><span>このカードを消しますか？（記録のポイントは数えなくなります）</span><button type="button" class="btn small danger" data-act="kb-pcard-del-yes">消す</button><button type="button" class="btn small" data-act="kb-pcard-del" data-v="0">やめる</button></div>` : '<div class="row"><button type="button" class="btn small danger" data-act="kb-pcard-del" data-v="1">消す</button></div>') : ''}
+        ${ctx.foot('保存する')}`;
+    }
     if (k === 'kb-event') return eventBody();
     if (k === 'kb-lendset') return lendsetBody();
     if (k === 'kb-wish') return wishBody();
@@ -1012,6 +1141,7 @@ const Kakeibo = (ctx) => {
     const pv = document.getElementById('sf-preview');
     if (X && pv && X.sheetKind === 'kb-shift') { const r = settings().recurring.find((y) => y.id === X.rec); if (r) pv.innerHTML = shiftPreview(X, r); }
     if (X && X.kind && el) el.textContent = hasOp(X.amount) ? `＝ ${yen(calc(X.amount))}` : '';
+    if (X && X.sheetKind === 'kb-tx' && X.pOpen) { const n = document.getElementById('kb-ptsnote'); if (n) n.innerHTML = ptsNote(X); }
     if (X && X.sheetKind === 'kb-tx' && X.wOn) { const w = document.getElementById('kb-wsplit'); if (w) w.innerHTML = withSplit(X); }
     if (X && X.sheetKind === 'kb-tx' && X.cashOpen) { const st = document.getElementById('kb-cu-status'); if (st) st.innerHTML = cashStatus(X); }
     if (X && X.sheetKind === 'kb-adjust' && X.count && X.counts) {
@@ -1037,6 +1167,15 @@ const Kakeibo = (ctx) => {
     const X = ctx.U().sheet, s = settings();
     if (k === 'kb-shift') return submitShift();
     if (k === 'kb-vlink') return submitVLink();
+    if (k === 'kb-pcard') {
+      const name = X.name.trim(); if (!name) return ctx.sheetErr('名前を入れてください');
+      const rate = Math.max(0, Math.min(100, parseFloat(String(X.rate).replace(/[^\d.]/g, '')) || 0));
+      const prev = s.pointCards.find((c) => c.id === X.id) || {};
+      const c = { ...prev, id: X.id || 'p' + rid(), name, icon: X.icon.trim() || '🎫', rate, initial: prev.initial || 0 };
+      if (String(X.pnow).trim() !== '') { const f = X.id ? ptsFlow('c:' + X.id) : { earn: 0, use: 0 }; c.initial = calc(X.pnow) - f.earn + f.use; }
+      saveSettings({ ...s, pointCards: X.id ? s.pointCards.map((x) => (x.id === X.id ? c : x)) : [...s.pointCards, c] }, '✓ ポイントカードを保存しました');
+      return ctx.closeSheet();
+    }
     if (k === 'kb-event') {
       const name = X.name.trim();
       if (!name) return ctx.sheetErr('予定の名前を入れてください');
@@ -1061,6 +1200,13 @@ const Kakeibo = (ctx) => {
       if (X.from && X.kind === 'transfer') body.from = X.from;
       if (X.forWish && X.kind === 'transfer') { body.wish = X.forWish; if (X.wdir) body.wdir = X.wdir; }
       if (X.kind === 'expense' && X.event) body.event = X.event;
+      if (X.kind === 'expense' && X.pOpen) {
+        const use = calc(X.pUse);
+        if (use > amount) return ctx.sheetErr('使ったポイントが、金額より多いです');
+        if (use && !X.pSrc) return ctx.sheetErr('どのポイントを使ったか、えらんでください');
+        const pts = { a: X.pA !== '' ? calc(X.pA) : null, card: X.pCard || '', c: X.pCard && X.pC !== '' ? calc(X.pC) : null, use, src: use ? X.pSrc : '' };
+        if (pts.a != null || pts.card || pts.use) body.pts = pts;
+      }
       if (X.kind === 'income' && X.withEntry) body.withEntry = X.withEntry;
       // 同じ日の中の順番：何時ごろを入れたらその時刻、なければ前に並べ替えた位置（日付を変えたら外す）
       if (X.time) { body.time = X.time; body.at = atOf(X.date, X.time); } else if (X.id && X.at && X.date === X.origDate) body.at = X.at;
@@ -1137,6 +1283,8 @@ const Kakeibo = (ctx) => {
       const name = X.name.trim(); if (!name) return ctx.sheetErr('名前を入れてください');
       const prevA = s.accounts.find((x) => x.id === X.id) || {};
       const a = { ...prevA, id: X.id || 'a' + rid(), name, icon: X.icon.trim() || '👛', initial: X.backInitial != null && String(X.initial).trim() === String(X.backInitial) ? X.backInitial : calc(X.initial) };
+      a.rate = Math.max(0, Math.min(100, parseFloat(String(X.rate || '').replace(/[^\d.]/g, '')) || 0));
+      if (X.id && String(X.pnow || '').trim() !== '') { const f = ptsFlow('a:' + X.id); a.pinit = calc(X.pnow) - f.earn + f.use; }
       const accounts = X.id ? s.accounts.map((x) => (x.id === X.id ? a : x)) : [...s.accounts, a];
       const drop = X.dropId && X.backInitial != null && a.initial === X.backInitial ? txs().find((t) => t.id === X.dropId) : null;
       saveSettings({ ...s, accounts }, drop ? '✓ はじめの残高を逆算して入れました' : '✓ 口座を保存しました');
@@ -1232,6 +1380,9 @@ const Kakeibo = (ctx) => {
       case 'kb-sub': KB.sub = d.v; KB.acct = ''; window.scrollTo(0, 0); return 'render';
       case 'kb-month': KB.month = d.v === '0' ? curYM() : addMonth(KB.month, +d.v); KB.cat = ''; return 'render';
       case 'kb-year': KB.year = String(+KB.year + +d.v); return 'render';
+      case 'kb-smode': KB.sMode = d.v; return 'render';
+      case 'kb-smonth': KB.sMonth = addMonth(KB.sMonth, +d.v); return 'render';
+      case 'kb-passbook-go': KB.sub = 'accounts'; KB.acct = d.id; window.scrollTo(0, 0); return 'render';
       case 'kb-goto': KB.month = d.v; KB.sub = 'month'; KB.cat = ''; KB.search = ''; window.scrollTo(0, 0); return 'render';
       case 'kb-cat-filter': KB.cat = KB.cat === d.v ? '' : d.v; return 'render';
       case 'kb-new': openTx(d.v, null); return 'done';
@@ -1276,7 +1427,7 @@ const Kakeibo = (ctx) => {
       case 'kb-passbook': KB.acct = d.id; window.scrollTo(0, 0); return 'render';
       case 'kb-adjust': openAdjust(d.id, null); return 'done';
       case 'kb-acct-new': ctx.openSheet('kb-acct', { id: null, name: '', icon: '👛', initial: '', used: false, del: false }); return 'done';
-      case 'kb-acct-edit': { const x = s.accounts.find((y) => y.id === d.id); if (x) ctx.openSheet('kb-acct', { id: x.id, name: x.name, icon: x.icon, initial: String(x.initial || 0), used: txs().some((t) => t.account === x.id || t.toAccount === x.id) || s.recurring.some((r) => r.account === x.id), del: false }); return 'done'; }
+      case 'kb-acct-edit': { const x = s.accounts.find((y) => y.id === d.id); if (x) ctx.openSheet('kb-acct', { id: x.id, name: x.name, icon: x.icon, initial: String(x.initial || 0), rate: x.rate ? String(x.rate) : '', pnow: '', hasPts: !!x.pinit || ptsSrcs().some((p) => p.id === 'a:' + x.id), used: txs().some((t) => t.account === x.id || t.toAccount === x.id) || s.recurring.some((r) => r.account === x.id), del: false }); return 'done'; }
       case 'kb-cat-edit': { const list = d.kind === 'income' ? s.incomeCats : s.expenseCats, c = list.find((x) => x.id === d.id); ctx.openSheet('kb-cat', { id: c ? c.id : null, kind: d.kind, name: c ? c.name : '', icon: c ? c.icon : '🏷', del: false }); return 'done'; }
       case 'kb-budget': { const cats = {}; Object.entries(s.budget.cats).forEach(([k, v]) => { cats[k] = String(v); }); ctx.openSheet('kb-budget', { total: s.budget.total ? String(s.budget.total) : '', cats }); return 'done'; }
       case 'kb-rec-edit': {
@@ -1295,6 +1446,13 @@ const Kakeibo = (ctx) => {
       case 'kb-cash-fix': openCashFix(d.id); return 'done';
       case 'kb-coin': if (X && X.counts) { const n = Math.max(0, (parseInt(String(X.counts[d.k] || '').replace(/\D/g, ''), 10) || 0) + +d.v); X.counts[d.k] = n ? String(n) : ''; ctx.drawSheet(); } return 'done';
       case 'kb-coin-prev': { const a = acctOf(X && X.account); if (X && a.cash && a.cash.counts) { X.counts = strCounts(posCounts(cashNow(a).counts)); ctx.drawSheet(); } return 'done'; }
+      case 'kb-pts-open': if (X) { X.pOpen = true; ctx.drawSheet(); } return 'done';
+      case 'kb-pts-close': if (X) { X.pOpen = false; X.pA = ''; X.pCard = ''; X.pC = ''; X.pUse = ''; X.pSrc = ''; ctx.drawSheet(); } return 'done';
+      case 'kb-pts-card': if (X) { X.pCard = d.v; X.pC = ''; ctx.drawSheet(); } return 'done';
+      case 'kb-pts-src': if (X) { X.pSrc = d.v; ctx.drawSheet(); } return 'done';
+      case 'kb-pcard-edit': { const c = settings().pointCards.find((y) => y.id === d.id); ctx.openSheet('kb-pcard', c ? { id: c.id, name: c.name, icon: c.icon || '🎫', rate: String(c.rate || ''), pnow: '', del: false } : { id: null, name: '', icon: '🎫', rate: '', pnow: '', del: false }); return 'done'; }
+      case 'kb-pcard-del': if (X) { X.del = d.v === '1'; ctx.drawSheet(); } return 'done';
+      case 'kb-pcard-del-yes': if (X && X.id) { const s2 = settings(); saveSettings({ ...s2, pointCards: s2.pointCards.filter((c) => c.id !== X.id) }, 'ポイントカードを消しました'); ctx.closeSheet(); } return 'done';
       case 'kb-cash-early': moveCountEarly(d.id); return 'done';
       case 'kb-time-set': if (X) { X.time = d.v; ctx.drawSheet(); } return 'done';
       case 'kb-time-clear': if (X) { X.time = ''; ctx.drawSheet(); } return 'done';

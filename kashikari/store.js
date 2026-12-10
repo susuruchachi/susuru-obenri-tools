@@ -95,6 +95,8 @@
       at: num(v.at), time: /^\d{2}:\d{2}$/.test(v.time || '') ? v.time : '',
       // 残高を合わせた記録：そのときのほんとうの残高（あれば、合わせる額は前の記録から毎回計算する）
       target: typeof v.target === 'number' && isFinite(v.target) ? Math.round(v.target) : null,
+      // ポイント（支出）：{ a: 口座のポイントを手で直した数（なければ還元率から）, card: ポイントカードID, c: カードのポイントを手で直した数, use: ポイントで払った数, src: 使ったポイント（a:口座ID・c:カードID）}
+      pts: v.pts && typeof v.pts === 'object' ? { a: typeof v.pts.a === 'number' ? num(v.pts.a) : null, card: str(v.pts.card, 40), c: typeof v.pts.c === 'number' ? num(v.pts.c) : null, use: num(v.pts.use), src: str(v.pts.src, 44) } : null,
       createdAt: num(v.createdAt), updatedAt: num(v.updatedAt),
     };
   }
