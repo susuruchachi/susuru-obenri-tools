@@ -448,7 +448,7 @@
   }
   function repayForm(rest, adv) {
     const R = U.repay;
-    if (R.cash) R.cash.amount = R.amount;
+    if (R.cash) { R.cash.amount = R.amount; R.cash.date = R.date; }
     return `<form class="mini-form" data-form="repay">
       ${adv ? `<div class="seg"><button type="button" data-act="repay-used" data-v="1" aria-pressed="${!!R.used}">${adv === 'lent' ? '使った（あずけた先で）' : '使った'}</button><button type="button" data-act="repay-used" data-v="0" aria-pressed="${!R.used}">${adv === 'lent' ? 'あまりを返してもらった' : 'あまりを返した'}</button></div>
       ${R.used ? `<div class="field"><label for="rp-note">なにに使った？</label><input id="rp-note" maxlength="60" data-bind="repay.note" value="${esc(R.note || '')}" placeholder="例：病院代"></div>` : ''}` : ''}

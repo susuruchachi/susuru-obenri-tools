@@ -385,3 +385,7 @@ img.receipt.big { max-height: none; width: 100%; }
 .kb-mv { display: inline-flex; gap: 4px; margin-left: 6px; vertical-align: middle; }
 .kb-mv .btn.small { padding: 2px 8px; min-height: 0; }
 .kb-time .row { align-items: center; gap: 8px; }
+/* お札・小銭：その時点の枚数 */
+.cu-have { display: block; font-size: .62rem; opacity: .75; text-align: center; }
+.cu-have.neg { color: var(--danger-text); opacity: 1; font-weight: 600; }
+.coin-row .cu-have { display: inline; margin-left: 6px; }
