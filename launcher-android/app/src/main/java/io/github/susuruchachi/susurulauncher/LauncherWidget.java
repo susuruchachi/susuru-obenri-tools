@@ -1,6 +1,6 @@
 package io.github.susuruchachi.susurulauncher;
 
-// ホーム画面のウィジェット：3つのアプリのアイコンと名前。押すとそのアプリが直接開く（入っていなければランチャーの画面）
+// ホーム画面のウィジェット：4つのアプリ（★ すする学習も）のアイコンと名前。押すとそのアプリが直接開く（入っていなければランチャーの画面）
 // アイコンは入っているアプリのものを使う。ランチャーの画面を開いたときにも描き直す（入れた・消したを反映）
 
 import android.app.PendingIntent;
@@ -14,9 +14,9 @@ import android.net.Uri;
 import android.widget.RemoteViews;
 
 public class LauncherWidget extends AppWidgetProvider {
-    private static final int[] CELL = { R.id.w_cell_0, R.id.w_cell_1, R.id.w_cell_2 };
-    private static final int[] ICON = { R.id.w_icon_0, R.id.w_icon_1, R.id.w_icon_2 };
-    private static final int[] NAME = { R.id.w_name_0, R.id.w_name_1, R.id.w_name_2 };
+    private static final int[] CELL = { R.id.w_cell_0, R.id.w_cell_1, R.id.w_cell_2, R.id.w_cell_3 };
+    private static final int[] ICON = { R.id.w_icon_0, R.id.w_icon_1, R.id.w_icon_2, R.id.w_icon_3 };
+    private static final int[] NAME = { R.id.w_name_0, R.id.w_name_1, R.id.w_name_2, R.id.w_name_3 };
 
     @Override
     public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {

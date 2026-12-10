@@ -13,6 +13,10 @@
         <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.susuruchachi.susurulauncher"
             android:targetClass="io.github.susuruchachi.susurulauncher.MainActivity" android:data="susurulauncher://open?app=kashikari" />
     </shortcut>
+    <shortcut android:shortcutId="study" android:enabled="true" android:icon="@drawable/ic_study" android:shortcutShortLabel="@string/scStudy">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.susuruchachi.susurulauncher"
+            android:targetClass="io.github.susuruchachi.susurulauncher.MainActivity" android:data="susurulauncher://open?app=study" />
+    </shortcut>
     <shortcut android:shortcutId="home" android:enabled="true" android:icon="@drawable/ic_launcher" android:shortcutShortLabel="@string/scHome">
         <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.susuruchachi.susurulauncher"
             android:targetClass="io.github.susuruchachi.susurulauncher.MainActivity" android:data="susurulauncher://home" />

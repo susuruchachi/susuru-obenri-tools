@@ -1,6 +1,7 @@
 package io.github.susuruchachi.susurulauncher;
 
-// 開くアプリの一覧（すするanki・航海日誌・すする帳簿）と、開く・アイコンを取る
+// 開くアプリの一覧（すするanki・航海日誌・すする帳簿・すする学習）と、開く・アイコンを取る
+// ★ すする学習は、すするanki のアプリの中のページ（study/）。すするanki のアプリでその URL を開く
 // 3つのアプリはそれぞれ別の Android アプリのまま。入っていなければ、その APK をダウンロードするページを開く
 
 import android.content.ActivityNotFoundException;
@@ -14,8 +15,9 @@ import android.net.Uri;
 
 final class Apps {
     static final class App {
-        final String key, pkg, name, sub, apk;
-        App(String key, String pkg, String name, String sub, String apk) { this.key = key; this.pkg = pkg; this.name = name; this.sub = sub; this.apk = apk; }
+        final String key, pkg, name, sub, apk, url;
+        App(String key, String pkg, String name, String sub, String apk) { this(key, pkg, name, sub, apk, null); }
+        App(String key, String pkg, String name, String sub, String apk, String url) { this.key = key; this.pkg = pkg; this.name = name; this.sub = sub; this.apk = apk; this.url = url; }
     }
 
     static final App[] ALL = {
@@ -25,6 +27,9 @@ final class Apps {
             "https://koukai-nisshi-calendar.vercel.app/apk/koukai-nisshi.apk"),
         new App("kashikari", "io.github.susuruchachi.kashikari", "すする帳簿", "貸し借り・家計簿",
             "https://susuruchachi.github.io/susuru-obenri-tools/apk/kashikari.apk"),
+        new App("study", "io.github.susuruchachi.susuruanki", "すする学習", "リスニング・タイマー・学習予定",
+            "https://susuruchachi.github.io/-anki0.02.03.000-0-c/apk/susuruanki.apk",
+            "https://susuruchachi.github.io/-anki0.02.03.000-0-c/study/"),
     };
 
     static final String PREFS = "launcher";
@@ -38,6 +43,7 @@ final class Apps {
 
     static Intent launchIntent(Context c, App a) {
         Intent i = c.getPackageManager().getLaunchIntentForPackage(a.pkg);
+        if (i != null && a.url != null) i = new Intent(Intent.ACTION_VIEW, Uri.parse(a.url)).setPackage(a.pkg);
         if (i != null) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return i;
     }
@@ -45,6 +51,7 @@ final class Apps {
     static boolean installed(Context c, App a) { return launchIntent(c, a) != null; }
 
     static Drawable icon(Context c, App a) {
+        if (a.url != null) return c.getDrawable(R.drawable.ic_study);
         try { return c.getPackageManager().getApplicationIcon(a.pkg); } catch (PackageManager.NameNotFoundException e) { return null; }
     }
 
