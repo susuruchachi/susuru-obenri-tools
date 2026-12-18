@@ -122,45 +122,64 @@
 
   // ---- 見ておく（その帳簿の記録と返したよ）----
   // 帳簿をつくった・参加した直後は、まだサーバーに届いていなくて断られることがある。断られたら少し待って見直す（5回まで）
-  const retries = {}, retryTimers = {};
-  function watchBook(id) {
+  // 回数を0に戻すのは、6つ（loans・claims・cards・cardReports・cardCharges・handoffs）がぜんぶ届いて、そのあと20秒断られなかったときだけ。
+  // （loans が届くたびに戻すと、ほかのどれかがずっと断られるとき、見直し＝全部の読み直しを止まらずくり返して、読み込み枠を使い切る）
+  // 5回断られたらあきらめ、帳簿の一覧が変わっても（ログインし直すまで）見に行かない
+  const retries = {}, retryTimers = {}, okTimers = {};
+  const PARTS = 6;
+  function watchBook(id, again) {
     if (bookSubs[id]) return;
+    if (!again && (retryTimers[id] || (retries[id] || 0) > 5)) return; // 見直し待ち・あきらめた帳簿は、一覧の更新からは見に行かない
     const ref = db.collection(BOOKS).doc(id);
+    let dead = false;
+    const got = new Set();
+    const ok = (part) => {
+      if (dead || got.has(part)) return;
+      got.add(part);
+      if (got.size === PARTS && !okTimers[id]) okTimers[id] = setTimeout(() => { delete okTimers[id]; if (!dead) retries[id] = 0; }, 20000);
+    };
     const failed = (e) => {
+      if (dead) return; // 同じ回で、いくつも断られても1回と数える
+      dead = true;
       const n = retries[id] = (retries[id] || 0) + 1;
       unwatchBook(id, true);
-      if (n <= 5 && user) retryTimers[id] = setTimeout(() => { delete retryTimers[id]; if (st.books.some((b) => b.id === id)) watchBook(id); }, 800 * n);
+      if (n <= 5 && user) retryTimers[id] = setTimeout(() => { delete retryTimers[id]; if (st.books.some((b) => b.id === id)) watchBook(id, true); }, 800 * n);
       else { st.error = e.code || e.message; emit(); }
     };
     const a = ref.collection('loans').onSnapshot({ includeMetadataChanges: true }, (snap) => {
-      retries[id] = 0;
+      ok('loans');
       st.loans = { ...st.loans, [id]: snap.docs.map((d) => cleanLoan(d.id, d.data())) };
       st.pending = snap.metadata.hasPendingWrites;
       emit();
     }, failed);
     const b = ref.collection('claims').onSnapshot((snap) => {
+      ok('claims');
       st.claims = { ...st.claims, [id]: snap.docs.map((d) => cleanClaim(d.id, d.data())) };
       emit();
     }, failed);
     // 家族のカード：カード・使った報告（写真は別の文書 cardPhotos/{報告ID}）・持ち主が入れた明細
-    const c1 = ref.collection('cards').onSnapshot((snap) => { st.cards = { ...st.cards, [id]: snap.docs.map((d) => ({ id: d.id, name: str(d.data().name, 30) || 'カード', holder: str(d.data().holder, 128), createdAt: num(d.data().createdAt) })) }; emit(); }, failed);
+    const c1 = ref.collection('cards').onSnapshot((snap) => { ok('cards'); st.cards = { ...st.cards, [id]: snap.docs.map((d) => ({ id: d.id, name: str(d.data().name, 30) || 'カード', holder: str(d.data().holder, 128), createdAt: num(d.data().createdAt) })) }; emit(); }, failed);
     const c2 = ref.collection('cardReports').onSnapshot((snap) => {
+      ok('cardReports');
       st.cardReports = { ...st.cardReports, [id]: snap.docs.map((d) => { const v = d.data(); return { id: d.id, card: str(v.card, 40), by: str(v.by, 128), date: day(v.date), amount: num(v.amount), place: str(v.place, 40), memo: str(v.memo, 200), hasPhoto: v.hasPhoto === true, checked: v.checked === true, createdAt: num(v.createdAt) }; }) };
       emit();
     }, failed);
     const c3 = ref.collection('cardCharges').onSnapshot((snap) => {
+      ok('cardCharges');
       st.cardCharges = { ...st.cardCharges, [id]: snap.docs.map((d) => { const v = d.data(); return { id: d.id, card: str(v.card, 40), for: str(v.for, 128), date: day(v.date), amount: num(v.amount), place: str(v.place, 40), memo: str(v.memo, 200), report: str(v.report, 40), createdAt: num(v.createdAt) }; }) };
       emit();
     }, failed);
     const h = ref.collection('handoffs').onSnapshot((snap) => {
+      ok('handoffs');
       st.handoffs = { ...st.handoffs, [id]: snap.docs.map((d) => cleanHandoff(d.id, d.data())) };
       emit();
     }, failed);
-    bookSubs[id] = [a, b, c1, c2, c3, h];
+    bookSubs[id] = [a, b, c1, c2, c3, h, () => { dead = true; }];
   }
   function unwatchBook(id, keepData) {
     (bookSubs[id] || []).forEach((u) => { try { u(); } catch (e) {} });
     delete bookSubs[id];
+    if (okTimers[id]) { clearTimeout(okTimers[id]); delete okTimers[id]; }
     if (!keepData && retryTimers[id]) { clearTimeout(retryTimers[id]); delete retryTimers[id]; }
     if (keepData) return;
     const l = { ...st.loans }; delete l[id]; st.loans = l;
@@ -181,6 +200,7 @@
   }
   function start() {
     stopAll();
+    Object.keys(retries).forEach((k) => delete retries[k]); // ログインし直したら、あきらめた帳簿もまた見に行く
     if (!user) { emit(); return; }
     const uid = user.uid;
     booksUnsub = db.collection(BOOKS).where('members', 'array-contains', uid).onSnapshot({ includeMetadataChanges: true }, (snap) => {
