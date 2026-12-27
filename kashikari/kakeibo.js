@@ -280,7 +280,7 @@ const Kakeibo = (ctx) => {
     return { inc, exp, byCat, lout, lin };
   }
 
-  const KB = { wishDone: '', sub: 'month', month: curYM(), year: curYM().slice(0, 4), sMode: 'year', sMonth: curYM(), sFrom: '', sTo: '', cat: '', search: '', acct: '', evOpen: '', evAll: false, evFor: '', showOff: false };
+  const KB = { wishDone: '', sub: 'month', month: curYM(), year: curYM().slice(0, 4), sMode: 'year', sMonth: curYM(), sFrom: '', sTo: '', cat: '', search: '', acct: '', evOpen: '', evAll: false, evFor: '', showOff: false, linkErr: '' };
 
   // ---------- 画面 ----------
   function view(lendView) {
@@ -1936,9 +1936,15 @@ const Kakeibo = (ctx) => {
     return out.filter((x) => x.date >= from && x.date <= to).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 400);
   }
   let pubTimer = null, pubLast = '';
+  // 送るのを断られたとき：少し待って送り直す（3回まで。それでもだめなら、中身が変わるか、開き直す・ログインし直すまで送らない）
+  // （断られると、元の中身にもどった文書が届いて publishLink がまた呼ばれる。すぐ送り直すと、止まらなくなる）
+  const PUB_WAITS = [5000, 30000, 120000];
+  let pubFailKey = '', pubFails = 0, pubRetry = null, pubDue = false; // pubDue：待ちおわって、送り直してよい
+  function clearPubFail() { clearTimeout(pubRetry); pubRetry = null; pubDue = false; pubFailKey = ''; pubFails = 0; }
   // データが変わったら：連携の文書を見て、航海日誌に出すものを送る（変わったときだけ）
   function publishLink() {
     const S = ctx.S(), code = settings().link;
+    if (!S.user) { clearPubFail(); KB.linkErr = ''; }
     if (!S.user || !S.kbReady) return;
     KStore.linkWatch(code);
     if (!code || !S.link || S.link.missing || !S.txReady || !S.shiftsReady || !S.booksReady) return;
@@ -1947,8 +1953,20 @@ const Kakeibo = (ctx) => {
       const feed = linkFeed(), f = forecast(), warn = f.warn ? { ...f.warn, label: `⚠️ ${md(f.warn.date)}ごろ、お金が ${yen(f.warn.short)} たりなくなりそう（${f.warn.title}）` } : null;
       const key = JSON.stringify({ code, feed, warn });
       if (key === pubLast) return;
-      pubLast = key;
-      KStore.linkPublish(code, feed, warn).catch(() => { pubLast = ''; });
+      if (key !== pubFailKey) clearPubFail(); // 中身が変わったら、はじめから数え直す
+      else if (!pubDue) return; // 断られたのと同じ中身：送り直しを待っているか、もうあきらめた
+      pubLast = key; pubDue = false;
+      KStore.linkPublish(code, feed, warn).then(() => {
+        if (pubLast === key) { clearPubFail(); KB.linkErr = ''; }
+      }, (e) => {
+        if (pubLast !== key) return; // もう新しい中身を送っている
+        pubLast = '';
+        pubFailKey = key; pubFails += 1;
+        const wait = PUB_WAITS[pubFails - 1];
+        KB.linkErr = `航海日誌へ送れませんでした（${e.code || e.message}）。${wait ? '少し待って、もう一度送ります' : 'ページを開き直すか、内容を変えると、また送ります'}`;
+        clearTimeout(pubRetry);
+        pubRetry = wait ? setTimeout(() => { pubDue = true; publishLink(); }, wait) : null;
+      });
     }, 1500);
   }
   function linkBlock() {
@@ -1962,6 +1980,7 @@ const Kakeibo = (ctx) => {
       <div class="field"><label for="kl-code">連携コード</label><div class="codebox"><input id="kl-code" class="plain-input" readonly value="${esc(code)}"><button type="button" class="btn small" data-act="kb-copy" data-v="${esc(code)}">コピー</button></div></div>
       <div class="field"><label for="kl-url">航海日誌で開くリンク</label><div class="codebox"><input id="kl-url" class="plain-input" readonly value="${esc(url)}"><button type="button" class="btn small" data-act="kb-copy" data-v="${esc(url)}">コピー</button></div></div>
       <p class="hint">${L && L.missing ? '⚠️ 連携の文書が見つかりません（Firestore のルールが古いかも）。' : `航海日誌から届いた予定：${got}件${L && L.koukaiAt ? `（${esc(new Date(L.koukaiAt).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}）` : '（まだ）'}`}</p>
+      ${KB.linkErr ? `<p class="hint">⚠️ ${esc(KB.linkErr)}</p>` : ''}
       <p class="hint">連携コードを知っている人は、航海日誌に出す内容（名前・金額）を見られます。家族にだけ教えてください。</p>
       <div class="row end">${KB.linkDel ? `<span class="confirm"><span>連携をやめますか？</span><button class="btn small danger" data-act="kb-link-del-yes">やめる</button><button class="btn small" data-act="kb-link-del-no">もどる</button></span>`
         : '<button class="btn small danger" data-act="kb-link-del">連携をやめる</button>'}</div></section>`;
